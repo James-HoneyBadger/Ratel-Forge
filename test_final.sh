@@ -1163,6 +1163,47 @@ EOF
     rm -rf "$tmp_dir"
 }
 
+# ── Test 32b: support evidence is stated honestly ──────────────────────────
+test_support_evidence() {
+    echo -e "\n=== SUPPORT EVIDENCE ==="
+    local tmp_dir osr out
+
+    tmp_dir=$(mktemp -d)
+    osr="$tmp_dir/os-release"
+    printf 'ID=fedora\nVERSION_ID=40\nPRETTY_NAME="Fedora 40"\n' > "$osr"
+    log_test "An unverified family is announced as experimental"
+    out=$(HOME="$tmp_dir" HONEY_BADGER_OS_RELEASE="$osr" timeout 60 \
+        bash "$SCRIPT_DIR/install.sh" --check --type minimal --no-color 2>&1 || true)
+    if [[ "$out" == *"experimental"* && "$out" == *"COMPATIBILITY"* ]]; then
+        log_pass "Experimental families are labelled"
+    else
+        log_fail "No evidence warning for an unverified family"
+    fi
+
+    log_test "The tested family is not labelled experimental"
+    printf 'ID=debian\nID_LIKE=debian\nVERSION_ID="12"\n' > "$osr"
+    out=$(HOME="$tmp_dir" HONEY_BADGER_OS_RELEASE="$osr" timeout 60 \
+        bash "$SCRIPT_DIR/install.sh" --check --type minimal --no-color 2>&1 || true)
+    if [[ "$out" != *"is experimental"* ]]; then
+        log_pass "Debian is not flagged as experimental"
+    else
+        log_fail "Debian was incorrectly flagged as experimental"
+    fi
+
+    log_test "The compatibility document exists and lists every family"
+    local fam missing=0
+    for fam in arch debian fedora gentoo opensuse slackware void; do
+        grep -qi "$fam" "$SCRIPT_DIR/docs/COMPATIBILITY.md" || missing=1
+    done
+    if [[ -f "$SCRIPT_DIR/docs/COMPATIBILITY.md" && $missing -eq 0 ]]; then
+        log_pass "Compatibility evidence covers all families"
+    else
+        log_fail "Compatibility document is missing or incomplete"
+    fi
+
+    rm -rf "$tmp_dir"
+}
+
 # ── Test 33: shell and tool configuration ─────────────────────────────────
 test_shell_layer() {
     echo -e "\n=== SHELL & TOOL CONFIGURATION ==="
@@ -1395,6 +1436,7 @@ run_final_tests() {
     test_option_coherence
     test_install_metadata
     test_profile_aware_reporting
+    test_support_evidence
 
     local TOTAL_TESTS=$((PASSED_TESTS + FAILED_TESTS))
     echo -e "\n======================================="

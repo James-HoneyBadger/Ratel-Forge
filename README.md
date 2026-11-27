@@ -53,25 +53,30 @@ manager, greeter, session, or login behaviour.
 | [Technical Reference](docs/TECHNICAL_REFERENCE.md) | Maintainers | Execution flow, module API, formats, state, JSON schema, security, extension points |
 | [Instructions](docs/INSTRUCTIONS.md) | Operators and contributors | Step-by-step procedures: deploy, add a distro, add a phase, add a utility, debug, release |
 | [Contributing](CONTRIBUTING.md) | Contributors | Conventions and pull-request workflow |
+| [Compatibility](docs/COMPATIBILITY.md) | Everyone | Evidence status per distribution family |
 | [Changelog](CHANGELOG.md) | Everyone | Release history |
 
 ---
 
 ## Supported distributions
 
-| Family | Distributions | Package manager | Init |
-|--------|---------------|-----------------|------|
-| **Arch** | Arch, Manjaro, EndeavourOS, ArcoLinux, Artix | `pacman` | systemd |
-| **Debian** | Debian, Ubuntu, Mint, Pop!\_OS, Elementary, Zorin, Kali | `apt` | systemd |
-| **Fedora** | Fedora, RHEL, CentOS, AlmaLinux, Rocky Linux | `dnf` | systemd |
-| **Gentoo** | Gentoo, Funtoo | `emerge` | OpenRC / systemd |
-| **openSUSE** | Tumbleweed, Leap, SLES, GeckoLinux | `zypper` | systemd |
-| **Void** | Void Linux (glibc and musl) | `xbps` | runit |
-| **Slackware** | Slackware, Salix | `slackpkg` | SysV init |
+| Family | Distributions | Package manager | Init | Evidence |
+|--------|---------------|-----------------|------|----------|
+| **Debian** | Debian, Ubuntu, Mint, Pop!\_OS, Elementary, Zorin, Kali | `apt` | systemd | Tested on Debian 12 (packages only) |
+| **Arch** | Arch, Manjaro, EndeavourOS, ArcoLinux, Artix | `pacman` | systemd | Experimental |
+| **Fedora** | Fedora, RHEL, CentOS, AlmaLinux, Rocky Linux | `dnf` | systemd | Experimental |
+| **openSUSE** | Tumbleweed, Leap, SLES, GeckoLinux | `zypper` | systemd | Experimental |
+| **Void** | Void Linux (glibc and musl) | `xbps` | runit | Experimental |
+| **Gentoo** | Gentoo, Funtoo | `emerge` | OpenRC / systemd | Experimental |
+| **Slackware** | Slackware, Salix | `slackpkg` | SysV init | Experimental |
 
 Detection uses `/etc/os-release` first, then `ID_LIKE`, then the available
 package manager, then well-known release files — so derivatives usually work
 without an explicit entry.
+
+"Experimental" means a provisioner exists and passes static and dry-run checks;
+it has not been run end to end. See [Compatibility and evidence](docs/COMPATIBILITY.md)
+for exactly what has been exercised and what promotion requires.
 
 ## What it configures
 

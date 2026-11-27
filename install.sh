@@ -424,6 +424,21 @@ detect_distribution() {
     return 0
 }
 
+# ── Support evidence ────────────────────────────────────────────────────────
+# A provisioner existing is not evidence that it works. Only Debian has
+# recorded real provisioning; say so before the user approves changes.
+_HB_TESTED_FAMILIES="debian"
+
+warn_unverified_family() {
+    local family="$1"
+    case " $_HB_TESTED_FAMILIES " in
+        *" $family "*) return 0 ;;
+    esac
+    log_warning "The $family family is experimental: no end-to-end provisioning"
+    log_warning "has been recorded for it. Review the plan and keep backups."
+    log_info "Evidence status: docs/COMPATIBILITY.md"
+}
+
 # ── Pre-flight checks ───────────────────────────────────────────────────────
 _HB_AVAILABLE_GB=0
 _HB_REQUIRED_GB=0
@@ -715,6 +730,7 @@ main() {
 
     if detect_distribution; then
         log_success "Detected ${HB_DISTRO_LABEL} (${HB_DISTRO_FAMILY} family)"
+        warn_unverified_family "$HB_DISTRO_FAMILY"
     fi
 
     if [[ "$CHECK_ONLY" == "1" ]]; then

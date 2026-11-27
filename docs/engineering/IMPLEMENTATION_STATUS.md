@@ -36,8 +36,8 @@ Completed in this pass:
 
 - Bash syntax validation passed.
 - `verify_scripts.sh`: 174/174 passed.
-- `verify_advanced.sh`: 40/40 passed.
-- `test_final.sh`: 98/98 passed on macOS with a synthetic inventory for distribution detection.
+- `verify_advanced.sh`: 51/51 passed.
+- `test_final.sh`: 103/103 passed on macOS with a synthetic inventory for distribution detection.
 - Dry runs completed on macOS for all seven provisioners, both `minimal` and `full` (14 runs). This validates control flow only, not real Linux provisioning.
 - Fingerprint verification of real key material is exercised on Linux CI, where `gpg` is available; the local macOS host skips that one assertion and reports it.
 
@@ -58,6 +58,15 @@ Started and tested:
 
 The Python core is not yet wired into `install.sh` and has not been run against
 a disposable Linux machine. The shell installer remains the supported path.
+
+## Honest support tiers
+
+- `docs/COMPATIBILITY.md` records, per family, what has actually been run and
+  what promotion to "tested" requires.
+- `install.sh` warns before approving any change when the detected family has no
+  recorded end-to-end evidence; Debian is the only family currently exempt.
+- README's support table carries an evidence column instead of implying that
+  seven families are equally proven.
 
 ## Managed repository registry
 

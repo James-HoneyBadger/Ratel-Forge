@@ -5,8 +5,8 @@ Current assertion counts for the suites in this repository:
 | Suite | Checks | Purpose |
 |-------|--------|---------|
 | `verify_scripts.sh` | 174 | Static structure, syntax, parity, manifests |
-| `verify_advanced.sh` | 46 | Security, state, uninstall, drift, repository trust |
-| `test_final.sh` | 98 | Execution smoke tests in a throwaway `$HOME` |
+| `verify_advanced.sh` | 51 | Security, state, uninstall, drift, repository trust |
+| `test_final.sh` | 103 | Execution smoke tests in a throwaway `$HOME` |
 | Python unit tests | 37 | Planning core: catalog, profiles, inventory, planner, executor, CLI |
 | Container integration | 5 assertions | Real install + idempotence in a disposable Debian container |
 
