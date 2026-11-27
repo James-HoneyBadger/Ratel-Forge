@@ -833,6 +833,27 @@ test_manifest_realism() {
         log_fail "A package is listed in more than one manifest section"
     fi
 
+    log_test "Base groups install no network service or unrelated toy"
+    local svc_found=0
+    for fam in arch debian fedora gentoo opensuse slackware void; do
+        base=$(awk '/^\[BASE_PACKAGES\]$/{f=1;next}/^\[/{f=0}f' \
+            "$SCRIPT_DIR/config/packages/$fam.conf")
+        if echo "$base" | grep -qxE 'openssh-server|neofetch|app-misc/neofetch'; then
+            log_fail "$fam base group installs a network service or unrelated app"
+            svc_found=1
+        fi
+    done
+    if [[ $svc_found -eq 0 ]]; then
+        log_pass "Base groups stay out of network services and unrelated apps"
+    fi
+
+    log_test "No manifest installs a messaging client"
+    if grep -rq 'telegram-desktop' "$SCRIPT_DIR/config/packages/" 2>/dev/null; then
+        log_fail "A manifest still installs telegram-desktop"
+    else
+        log_pass "No messaging client is installed by default"
+    fi
+
     log_test "Deprecated exfat-utils is not used anywhere"
     if grep -rqx "exfat-utils" "$SCRIPT_DIR/config/packages"; then
         log_fail "exfat-utils is still referenced"
