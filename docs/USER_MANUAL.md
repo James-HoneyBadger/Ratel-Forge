@@ -29,8 +29,9 @@ and it never touches login files, PAM, or `/etc/profile`.
 14. [Logs and diagnostics](#14-logs-and-diagnostics)
 15. [Troubleshooting](#15-troubleshooting)
 16. [Uninstalling](#16-uninstalling)
-17. [Security notes](#17-security-notes)
-18. [FAQ](#18-faq)
+17. [What uninstall does and does not undo](#17-what-uninstall-does-and-does-not-undo)
+18. [Security notes](#18-security-notes)
+19. [FAQ](#19-faq)
 
 ---
 
@@ -433,6 +434,7 @@ honey-badger-report            # collect a redacted report
 | Shell settings not applied | Confirm the two Ratel lines exist in `~/.bashrc` and your shell is bash |
 | An interrupted run left work half-done | Re-run with `--resume` |
 | Unsure what is broken | `honey-badger-doctor` |
+| Unsure what uninstall will remove | `honey-badger-uninstall --dry-run` |
 | Filing a bug | `honey-badger-report` and review before sharing |
 
 ## 16. Uninstalling
@@ -451,7 +453,30 @@ sudo apt remove <packages>      # Debian/Ubuntu
 sudo pacman -Rns <packages>     # Arch
 ```
 
-## 17. Security notes
+## 17. What uninstall does and does not undo
+
+Removed:
+
+- Utility commands, shell completion, and Ratel Forge data
+- Shell fragments, readline settings, and the `.bashrc` lines Ratel Forge added
+- Tool configuration it wrote (`bat`, `ripgrep`, `tmux`, EditorConfig, nano,
+  `git` excludes), or the backup it made of what was there before
+- Third-party package repositories Ratel Forge recorded as its own, and their
+  keyrings when nothing else uses them
+
+Not undone:
+
+- **Installed packages.** Removal is left to your package manager.
+- **Files you edited after installation.** They are kept, with the pre-install
+  backup beside them.
+- **Group membership changes** are reverted only from a recorded manifest entry.
+- **Anything done outside the recorded manifest**, including manual changes made
+  during or after a run.
+
+Ratel Forge does not claim a complete rollback of the system. It removes what it
+created and tells you what it left behind.
+
+## 18. Security notes
 
 - No `eval`, no `curl | bash`, and no unquoted command construction
 - Signed-by key imports over HTTPS; downloads are rejected when empty
@@ -464,7 +489,7 @@ sudo pacman -Rns <packages>     # Arch
 - The report redacts your home directory and user name, but you should still
   review it before sharing
 
-## 18. FAQ
+## 19. FAQ
 
 **Does Ratel Forge install a desktop environment?** No. It installs applications
 and developer tooling only. Use your distribution's tools for the desktop.

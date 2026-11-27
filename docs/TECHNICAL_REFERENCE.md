@@ -448,6 +448,14 @@ The host is never modified, and the image may be overridden with
 - Only the Debian provisioner adds third-party repositories, so only it writes
   registry records.
 
+### Rollback is deliberately partial
+
+The rollback manifest records managed files (with a content digest), group
+memberships Ratel Forge changed, and managed repositories. It does not record
+package installation as reversible, because removing packages can remove
+dependencies another program needs. Uninstall therefore removes only recorded
+resources and prints what it skipped. No code path claims full system rollback.
+
 ### Third-party repository rule
 
 A repository may only be removed or rewritten when either the registry records

@@ -371,6 +371,9 @@ else
     if [[ $removed -gt 0 ]]; then
         log_success "Uninstall complete. $removed items removed."
         log_info "Restart your terminal or run: source ~/.bashrc"
+        # Never imply a full rollback: packages stay, and files you edited stay.
+        log_info "Installed packages were left in place; remove them with your package manager."
+        log_info "Files you edited after installation were kept, with their backups."
     else
         log_info "Nothing to remove — Ratel Forge is not installed or already cleaned up."
     fi
