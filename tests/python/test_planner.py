@@ -1,0 +1,127 @@
+"""Unit tests for plan generation."""
+
+from __future__ import annotations
+
+import unittest
+
+from ratelforge.adapters import get_adapter
+from ratelforge.catalog import load_catalog
+from ratelforge.models import (
+    ACTION_INSTALL,
+    ACTION_SATISFIED,
+    ACTION_UNAVAILABLE,
+)
+from ratelforge.planner import PlanOptions, build_plan
+from ratelforge.profiles import load_profiles, resolve_profiles
+from tests.python.support import debian_adapter, inventory
+
+
+def profile(name):
+    catalog = load_catalog()
+    profiles = load_profiles()
+    return resolve_profiles(profiles, [name], catalog), catalog
+
+
+class PlannerTests(unittest.TestCase):
+    def test_installs_missing_packages_with_adapter_commands(self) -> None:
+        profiles, catalog = profile("core")
+        plan = build_plan(inventory(), profiles, catalog, adapter=debian_adapter())
+
+        installs = [action for action in plan.actions if action.kind == ACTION_INSTALL]
+        self.assertTrue(installs)
+        shell = next(action for action in installs if action.capability == "core.shell")
+        self.assertIn("git", shell.packages)
+        self.assertEqual(shell.commands[0][:4], ("apt-get", "install", "-y", "--no-install-recommends"))
+        self.assertTrue(shell.requires_root)
+
+    def test_already_installed_capability_is_satisfied(self) -> None:
+        profiles, catalog = profile("core")
+        installed = ("git", "curl", "wget", "tmux", "jq")
+        plan = build_plan(inventory(installed=installed), profiles, catalog, adapter=debian_adapter())
+
+        shell = next(action for action in plan.actions if action.capability == "core.shell")
+        self.assertEqual(shell.kind, ACTION_SATISFIED)
+        self.assertEqual(shell.commands, ())
+
+    def test_unsupported_family_is_unavailable_not_installed(self) -> None:
+        profiles, catalog = profile("core")
+        plan = build_plan(inventory(family=None), profiles, catalog)
+        self.assertTrue(plan.actions)
+        self.assertTrue(all(action.kind == ACTION_UNAVAILABLE for action in plan.actions))
+        self.assertTrue(all(action.commands == () for action in plan.actions))
+
+    def test_family_without_mapping_is_unavailable(self) -> None:
+        profiles, catalog = profile("containers")
+        plan = build_plan(inventory(family="fedora"), profiles, catalog, adapter=get_adapter("fedora"))
+        docker = next(action for action in plan.actions if action.capability == "containers.docker")
+        self.assertEqual(docker.kind, ACTION_UNAVAILABLE)
+        self.assertIn("fedora", docker.reason)
+
+    def test_unavailable_packages_are_filtered_with_an_advisory(self) -> None:
+        profiles, catalog = profile("python")
+        adapter = debian_adapter({"python3", "python3-venv"})
+        plan = build_plan(inventory(), profiles, catalog, adapter=adapter)
+
+        python = next(action for action in plan.actions if action.capability == "python.dev")
+        self.assertNotIn("python3-pip", python.packages)
+        self.assertTrue(any("not available" in advisory for advisory in plan.advisories))
+
+    def test_unknown_availability_is_reported(self) -> None:
+        profiles, catalog = profile("core")
+        plan = build_plan(inventory(), profiles, catalog, adapter=debian_adapter())
+        self.assertTrue(any("could not be verified" in advisory for advisory in plan.advisories))
+
+    def test_packages_are_not_planned_twice_across_profiles(self) -> None:
+        profiles, catalog = profile("full")
+        plan = build_plan(inventory(), profiles, catalog, adapter=debian_adapter())
+        planned: list[str] = []
+        for action in plan.actions:
+            planned.extend(action.packages)
+        self.assertEqual(len(planned), len(set(planned)))
+
+    def test_consequential_capability_requires_authorization(self) -> None:
+        profiles, catalog = profile("containers")
+        plan = build_plan(inventory(), profiles, catalog, adapter=debian_adapter())
+        docker = next(action for action in plan.actions if action.capability == "containers.docker")
+        self.assertTrue(docker.requires_authorization)
+        self.assertTrue(any("--allow-authorization containers.docker" in line for line in plan.advisories))
+
+        authorized = build_plan(
+            inventory(),
+            profiles,
+            catalog,
+            adapter=debian_adapter(),
+            options=PlanOptions(allow_authorization=frozenset({"containers.docker"})),
+        )
+        self.assertFalse(any("requires separate authorization" in line for line in authorized.advisories))
+
+    def test_skipped_capability_produces_no_action(self) -> None:
+        profiles, catalog = profile("core")
+        plan = build_plan(
+            inventory(),
+            profiles,
+            catalog,
+            adapter=debian_adapter(),
+            options=PlanOptions(skip_capabilities=frozenset({"core.search"})),
+        )
+        self.assertFalse(any(action.capability == "core.search" for action in plan.actions))
+        self.assertTrue(any("skipped by request" in line for line in plan.advisories))
+
+    def test_plan_id_is_stable_and_content_addressed(self) -> None:
+        profiles, catalog = profile("core")
+        first = build_plan(
+            inventory(), profiles, catalog, adapter=debian_adapter(), now="2026-01-01T00:00:00Z"
+        )
+        second = build_plan(
+            inventory(), profiles, catalog, adapter=debian_adapter(), now="2030-01-01T00:00:00Z"
+        )
+        self.assertEqual(first.plan_id, second.plan_id)
+
+        changed = build_plan(
+            inventory(installed=("git",)), profiles, catalog, adapter=debian_adapter()
+        )
+        self.assertNotEqual(first.plan_id, changed.plan_id)
+
+
+if __name__ == "__main__":
+    unittest.main()

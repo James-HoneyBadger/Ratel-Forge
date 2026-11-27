@@ -1,0 +1,11 @@
+{
+  "id": "systems",
+  "title": "Systems Programming",
+  "description": "Native compiler and build tooling.",
+  "capabilities": [
+    "systems.build"
+  ],
+  "requires": [
+    "core"
+  ]
+}

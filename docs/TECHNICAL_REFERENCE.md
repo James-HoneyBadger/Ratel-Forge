@@ -384,13 +384,46 @@ CI (`.github/workflows/ci.yml`) runs syntax checks, ShellCheck, the guard, confi
 validation, all three suites, and minimal dry-runs in seven distribution
 containers.
 
-## 14. Compatibility and limitations
+## 14. Python planning core
+
+`ratelforge/` is a dependency-free Python package (3.9+) that plans work
+without performing it. It is intentionally separate from the Bash
+provisioners; the shell installer remains the supported provisioning path.
+
+| Module | Responsibility |
+|--------|----------------|
+| `models.py` | Frozen dataclasses for inventory, capabilities, profiles, actions, plans, and operation records; content-derived `plan_id` |
+| `catalog.py` | Loads `ratelforge/data/capabilities.json` and rejects unknown families, duplicate ids, and empty package lists |
+| `profiles.py` | Loads `ratelforge/data/profiles/*.json`, resolves dependencies, and detects cycles |
+| `inventory.py` | Parses os-release without executing it and reads installed packages (dpkg, rpm, pacman, xbps) |
+| `adapters/` | Per-family install command construction; Debian also probes `apt-cache` |
+| `planner.py` | Resolves profiles to actions, separating `install`, `satisfied`, and `unavailable` |
+| `executor.py` | Dry-run-first execution that refuses unauthorized consequential actions |
+| `cli.py` | `inspect`, `plan`, and `apply` subcommands with `--json` output |
+
+Guarantees the tests enforce:
+
+- A plan's identity depends only on content, not timestamps or host paths.
+- Packages are never planned twice across composed profiles.
+- A capability with no mapping for the detected family is `unavailable`, not
+  silently installed.
+- Unknown package availability is reported as an advisory rather than assumed.
+- Dry runs never invoke the command runner.
+- A non-zero exit stops execution and is reported as `failed`.
+
+Run the tests with `make py-test`. `--os-release` lets macOS developers plan
+against synthetic Debian/Fedora inventories; it does not verify real Linux
+provisioning.
+
+## 15. Compatibility and limitations
 
 - Bash 4.3+ (`declare -n`, `mapfile`, `@Q` quoting). Entry points use
   `#!/usr/bin/env bash`, so macOS needs a Homebrew/PATH Bash 4.3+ (the system
   `/bin/bash` is 3.2 and will not run the installer).
 - Linux provisioning still assumes GNU coreutils; the macOS-aided paths
-  (report, doctoring, dry runs) avoid GNU-only flags.
+  (report, doctor, dry runs) avoid GNU-only flags.
+- The Python core plans for all seven families but only Debian probes real
+  package availability; other families report availability as unknown.
 - `~/.config/tmux/tmux.conf` is read by tmux 3.1+; older tmux uses
   `~/.tmux.conf`, which is never overwritten.
 - Debian/Ubuntu expose `fd` as `fdfind` and `bat` as `batcat`.

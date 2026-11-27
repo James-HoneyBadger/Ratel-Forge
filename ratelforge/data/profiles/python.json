@@ -1,0 +1,11 @@
+{
+  "id": "python",
+  "title": "Python Development",
+  "description": "Python toolchain on top of the core profile.",
+  "capabilities": [
+    "python.dev"
+  ],
+  "requires": [
+    "core"
+  ]
+}

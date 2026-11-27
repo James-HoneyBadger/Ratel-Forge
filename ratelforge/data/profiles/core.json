@@ -1,0 +1,10 @@
+{
+  "id": "core",
+  "title": "Core Developer",
+  "description": "Shell, search, and editor essentials for any workstation.",
+  "capabilities": [
+    "core.shell",
+    "core.search"
+  ],
+  "requires": []
+}

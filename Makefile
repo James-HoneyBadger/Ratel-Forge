@@ -1,20 +1,22 @@
 # Ratel Forge — developer tasks
 #
-# make lint    structural + shellcheck + desktop-layer guard
-# make test    the three verification suites
+# make lint    structural + shellcheck + desktop-layer guard + Python syntax
+# make test    the shell verification suites + Python unit tests
 # make check   lint + test (what CI runs)
 
 SHELL := /bin/bash
 SHELLCHECK ?= shellcheck
+PYTHON ?= python3
 
 SCRIPTS := install.sh lib/*.sh uninstall.sh distros/*/install-*.sh assets/honey-badger-* scripts/check-no-desktop-layer.sh
 
-.PHONY: help lint syntax shellcheck guard test check clean
+.PHONY: help lint syntax shellcheck guard py-syntax py-test test check clean
 
 help:
 	@printf "%s\n" \
 	  "make lint      Structural, shellcheck, and desktop-layer guard" \
-	  "make test      Run verify_scripts.sh, verify_advanced.sh, test_final.sh" \
+	  "make test      Run the shell suites and the Python unit tests" \
+	  "make py-test   Run the Python planning-core tests" \
 	  "make check     lint + test" \
 	  "make guard     Fail if desktop-environment or login code reappears" \
 	  "make clean     Remove Python caches"
@@ -33,12 +35,18 @@ shellcheck:
 guard:
 	@scripts/check-no-desktop-layer.sh
 
-test:
+py-syntax:
+	@$(PYTHON) -m compileall -q ratelforge tests/python && echo "OK python syntax"
+
+py-test:
+	@$(PYTHON) -m unittest discover -s tests/python -t .
+
+test: py-test
 	@bash verify_scripts.sh
 	@bash verify_advanced.sh
 	@bash test_final.sh
 
-lint: syntax shellcheck guard
+lint: syntax shellcheck guard py-syntax
 
 check: lint test
 

@@ -38,6 +38,24 @@ Completed in this pass:
 - Dry runs completed on macOS for all seven provisioners, both `minimal` and `full` (14 runs). This validates control flow only, not real Linux provisioning.
 - Fingerprint verification of real key material is exercised on Linux CI, where `gpg` is available; the local macOS host skips that one assertion and reports it.
 
+## Phase II progress (vertical slice)
+
+Started and tested:
+
+- `ratelforge/` package with typed models, catalog/profile loading, inventory,
+  Debian/Arch/Fedora/openSUSE/Void/Gentoo/Slackware adapters, planner, executor,
+  and `inspect`/`plan`/`apply` CLI.
+- Plans carry a content-derived `plan_id`; timestamps and host paths are excluded.
+- Execution is dry-run by default; consequential capabilities need
+  `--allow-authorization <capability>`.
+- Package availability is probed on Debian; other families report it as unknown.
+- 35 unit tests cover catalog validation, profile composition and cycles,
+  inventory parsing, planner behaviour, executor blocking/failure paths, and CLI output.
+- CI runs the tests on Python 3.9 and 3.13.
+
+The Python core is not yet wired into `install.sh` and has not been run against
+a disposable Linux machine. The shell installer remains the supported path.
+
 ## Architecture decision
 
 The existing Bash implementation remains the supported implementation for stabilization. It will be retained until a tested vertical Python slice can provide equivalent or better safety and lifecycle behavior.
@@ -49,10 +67,12 @@ The existing Bash implementation remains the supported implementation for stabil
 - No complete real plan/replay engine exists yet.
 - Distribution support status remains best-effort until end-to-end provisioning is tested in disposable environments.
 - NodeSource and VS Code do not publish signing-key fingerprints in their install documentation, so those repositories are skipped unless a fingerprint is supplied. Their packages still come from distribution repositories when available.
+- The Python core has no real execution evidence on Linux yet and does not
+  replace the Bash provisioner.
 - A formal release has not been created.
 
 ## Next priorities
 
 1. Add a managed-resource registry so repository definitions, keyrings, and package state are recorded with ownership.
 2. Expand resumable operations to bind completed operations to a complete immutable plan.
-3. Build a Python vertical slice beginning with Debian inventory, profile resolution, planning, and mock execution.
+3. Run the Python core against disposable Debian and Fedora environments and record real execution evidence.

@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ratelforge"
+version = "0.1.0"
+description = "Declarative Linux developer-workstation planning core"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+dependencies = []
+
+[project.scripts]
+ratelforge = "ratelforge.cli:main"
+
+[tool.setuptools]
+packages = ["ratelforge", "ratelforge.adapters"]
+
+[tool.setuptools.package-data]
+ratelforge = ["data/*.json", "data/profiles/*.json"]

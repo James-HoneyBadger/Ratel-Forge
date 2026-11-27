@@ -1,0 +1,141 @@
+{
+  "schema": 1,
+  "comment": "Logical capabilities mapped to real package names per family. Only add a family entry when the package names are verified for that distribution.",
+  "capabilities": [
+    {
+      "id": "core.shell",
+      "title": "Shell and CLI essentials",
+      "description": "Version control, HTTP clients, multiplexing, and JSON tooling.",
+      "packages": {
+        "debian": [
+          "git",
+          "curl",
+          "wget",
+          "tmux",
+          "jq"
+        ],
+        "fedora": [
+          "git",
+          "curl",
+          "wget",
+          "tmux",
+          "jq"
+        ],
+        "arch": [
+          "git",
+          "curl",
+          "wget",
+          "tmux",
+          "jq"
+        ]
+      }
+    },
+    {
+      "id": "core.search",
+      "title": "Search and file viewers",
+      "description": "Fast search and syntax-highlighted file display.",
+      "packages": {
+        "debian": [
+          "ripgrep",
+          "fd-find",
+          "bat"
+        ],
+        "fedora": [
+          "ripgrep",
+          "fd-find",
+          "bat"
+        ],
+        "arch": [
+          "ripgrep",
+          "fd",
+          "bat"
+        ]
+      }
+    },
+    {
+      "id": "python.dev",
+      "title": "Python development",
+      "description": "Interpreter, virtual environments, headers, and pip.",
+      "packages": {
+        "debian": [
+          "python3",
+          "python3-venv",
+          "python3-pip",
+          "python3-dev"
+        ],
+        "fedora": [
+          "python3",
+          "python3-devel",
+          "python3-pip"
+        ],
+        "arch": [
+          "python",
+          "python-pip"
+        ]
+      }
+    },
+    {
+      "id": "web.node",
+      "title": "Node.js and npm",
+      "packages": {
+        "debian": [
+          "nodejs",
+          "npm"
+        ],
+        "fedora": [
+          "nodejs",
+          "npm"
+        ],
+        "arch": [
+          "nodejs",
+          "npm"
+        ]
+      }
+    },
+    {
+      "id": "containers.docker",
+      "title": "Docker engine",
+      "description": "Container runtime and Compose plugin.",
+      "consequence": "Adding a user to the docker group grants root-equivalent privileges.",
+      "requires_authorization": true,
+      "packages": {
+        "debian": [
+          "docker.io",
+          "docker-compose"
+        ],
+        "arch": [
+          "docker",
+          "docker-compose"
+        ]
+      }
+    },
+    {
+      "id": "systems.build",
+      "title": "Native build toolchain",
+      "description": "Compiler, make, CMake, Ninja, and pkg-config.",
+      "packages": {
+        "debian": [
+          "build-essential",
+          "cmake",
+          "ninja-build",
+          "pkg-config"
+        ],
+        "fedora": [
+          "gcc",
+          "gcc-c++",
+          "make",
+          "cmake",
+          "ninja-build",
+          "pkgconf-pkg-config"
+        ],
+        "arch": [
+          "gcc",
+          "make",
+          "cmake",
+          "ninja",
+          "pkgconf"
+        ]
+      }
+    }
+  ]
+}

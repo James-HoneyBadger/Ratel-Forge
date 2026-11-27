@@ -9,13 +9,21 @@ default:
     @just --list
 
 # Structural, shellcheck, and desktop-layer checks
-lint:
+lint: py-syntax
     @for f in install.sh lib/*.sh uninstall.sh distros/*/install-*.sh assets/honey-badger-*; do bash -n "$f" || exit 1; done
     @if command -v shellcheck >/dev/null 2>&1; then shellcheck -x -s bash -e SC2034 install.sh lib/*.sh uninstall.sh distros/*/install-*.sh assets/honey-badger-*; else echo "shellcheck not installed, skipping"; fi
     @scripts/check-no-desktop-layer.sh
 
-# Run the three verification suites
-test:
+# Run the Python planning-core tests
+py-test:
+    python3 -m unittest discover -s tests/python -t .
+
+# Python syntax check
+py-syntax:
+    python3 -m compileall -q ratelforge tests/python
+
+# Run the shell suites and the Python unit tests
+test: py-test
     bash verify_scripts.sh
     bash verify_advanced.sh
     bash test_final.sh

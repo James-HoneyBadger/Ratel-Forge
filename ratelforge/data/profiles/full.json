@@ -1,0 +1,13 @@
+{
+  "id": "full",
+  "title": "Full Developer Workstation",
+  "description": "Every bundled profile, composed from the pieces above.",
+  "capabilities": [],
+  "requires": [
+    "core",
+    "python",
+    "web",
+    "containers",
+    "systems"
+  ]
+}

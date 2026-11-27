@@ -1,0 +1,11 @@
+{
+  "id": "web",
+  "title": "Web Development",
+  "description": "Node.js runtime and npm.",
+  "capabilities": [
+    "web.node"
+  ],
+  "requires": [
+    "core"
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "id": "containers",
+  "title": "Containers and DevOps",
+  "description": "Docker runtime. Group membership needs separate authorization.",
+  "capabilities": [
+    "containers.docker"
+  ],
+  "requires": [
+    "core"
+  ]
+}
