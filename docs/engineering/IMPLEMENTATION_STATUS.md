@@ -59,6 +59,18 @@ Started and tested:
 The Python core is not yet wired into `install.sh` and has not been run against
 a disposable Linux machine. The shell installer remains the supported path.
 
+## Documentation consolidation
+
+- `PROJECT_OVERVIEW.md` is now an entry point (principles, repository map,
+  status) rather than a second technical reference; the stale duplicated
+  support and testing tables are gone.
+- `USER_GUIDE.md` is a short quick start linking to `docs/USER_MANUAL.md`, so
+  option tables live in one place.
+- `CONTRIBUTING.md` and `docs/INSTRUCTIONS.md` point contributors at
+  `README.md`, `docs/USER_MANUAL.md`, and `docs/COMPATIBILITY.md` instead of
+  three overlapping copies.
+- All relative Markdown links across the top-level documents resolve.
+
 ## Honest support tiers
 
 - `docs/COMPATIBILITY.md` records, per family, what has actually been run and

@@ -99,8 +99,8 @@ Packages are intentionally left installed.
 6. Add detection to `install.sh` in all three layers: `/etc/os-release` IDs,
    `ID_LIKE`, and package-manager/release-file fallbacks.
 7. Add the family to the CI dry-run matrix.
-8. Update the distribution tables in `README.md`, `docs/USER_MANUAL.md`, and
-   `PROJECT_OVERVIEW.md`.
+8. Update the distribution table in `README.md`, add the family to
+   `docs/COMPATIBILITY.md`, and update `docs/USER_MANUAL.md`.
 
 Validate step totals with the stub harness:
 

@@ -122,8 +122,8 @@ Rules:
 4. Add detection to `install.sh` in all three layers: `/etc/os-release` IDs,
    `ID_LIKE`, and package-manager or release-file fallbacks.
 5. Add the family to `.github/workflows/ci.yml` if a usable container exists.
-6. Update the distribution tables in `README.md`, `USER_GUIDE.md`, and
-   `PROJECT_OVERVIEW.md`.
+6. Update the distribution table in `README.md` and record the family's
+   evidence status in `docs/COMPATIBILITY.md`.
 
 ## Adding a CLI option
 
@@ -134,7 +134,8 @@ Rules:
 3. Add the flag to `show_help`.
 4. Add it to `completions/honey-badger.bash` and `completions/honey-badger.zsh`.
 5. Add a smoke test in `test_final.sh` when the option has observable behaviour.
-6. Document it in `README.md` (CLI table) and `USER_GUIDE.md` when relevant.
+6. Document it in `README.md` (CLI table), `docs/USER_MANUAL.md` (full
+   reference), and the `show_help` text.
 
 ## Desktop scope
 
