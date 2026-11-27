@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Ratel Forge — environment report for bug reports
 set -uo pipefail
 
@@ -126,8 +126,11 @@ trap 'rm -f "${_report_tmp:-}" "${_report_tmp:-}.redacted"' EXIT
     fi
 
     if [[ $INCLUDE_LOG -eq 1 ]]; then
-        _latest_log="$(find "$HB_SHARE/logs" -maxdepth 1 -name '*.log' -printf '%T@ %p\n' 2>/dev/null \
-            | sort -rn | head -n 1 | cut -d' ' -f2-)"
+        # ls -t is portable; GNU find's -printf is missing on macOS.
+        _latest_log=""
+        if [[ -d "$HB_SHARE/logs" ]]; then
+            _latest_log="$(ls -1t "$HB_SHARE"/logs/*.log 2>/dev/null | head -n 1 || true)"
+        fi
         if [[ -n "$_latest_log" ]]; then
             printf '[Log tail: %s]\n' "${_latest_log##*/}"
             tail -n "$LOG_LINES" "$_latest_log"

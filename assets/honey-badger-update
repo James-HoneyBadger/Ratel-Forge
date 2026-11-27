@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Ratel Forge — system update
 set -uo pipefail
 

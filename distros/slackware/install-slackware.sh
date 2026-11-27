@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Ratel Forge - Slackware Post-Install Script
 # Supports: Slackware Linux (14.2+, 15.0+, -current)
 

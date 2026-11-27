@@ -121,8 +121,9 @@ Colour degrades 256 → ANSI-8 → none; glyphs degrade to ASCII when `--ascii`,
 | Backup | `hb_backup_file <path>` | One-time `.hb-backup` copy |
 | Checkpoint | `hb_save_checkpoint` (**internal**), `hb_load_checkpoint`, `hb_clear_checkpoint` | Resume state |
 | Phases | `hb_phases_init <type>`, `hb_phase_done`, `hb_phase_mark_done`, `hb_phase <id> <cmd…>`, `hb_phases_reset` | Phase-based resume |
-| Rollback | `hb_rollback_init`, `hb_rollback_add_packages`, `hb_rollback_add_file`, `hb_rollback_add_group` | Uninstall manifest |
-| Downloads | `hb_download <url> <dest> [sha256]` | curl/wget, non-empty, checksum, dry-run no-op |
+| Rollback | `hb_rollback_init`, `hb_rollback_add_file`, `hb_rollback_add_group` | Uninstall manifest |
+| Downloads | `hb_download <url> <dest> [sha256]` | curl/wget, HTTPS-only, non-empty, checksum, dry-run no-op |
+| Signing keys | `hb_verify_keyring_fingerprint <file> <fingerprint>...` | Accepts a key only when its fingerprint is pinned |
 | Network | `hb_check_network` | DNS → `host` → `ping` → `curl` |
 | Services | `hb_enable_service <name>` | systemd/OpenRC/runit/SysV |
 | Components | `hb_component_enabled`, `hb_component_for_label`, `hb_component_allowed`, `hb_effective_components` | Group resolution |
@@ -289,7 +290,7 @@ Unknown keys are ignored with a warning.
 | Checkpoint | `~/.local/share/honey-badger/checkpoint` | `CHECKPOINT_*` lines |
 | Phase state | `~/.local/share/honey-badger/phases` | `type:`, `distro:`, phase IDs |
 | Rollback manifest | `~/.local/share/honey-badger/rollback-manifest` | `FILE:`, `PACKAGE:`, `GROUP:` |
-| JSON summary | `/tmp/honeybadger-summary.json` | Schema below |
+| JSON summary | `~/.local/share/honey-badger/summary.json` | Schema below |
 | Install metadata | `~/.local/share/honey-badger/install-info` | Shell assignments |
 | Package commands | `~/.local/share/honey-badger/pm.conf` | Shell assignments |
 | Utility UI | `~/.local/share/honey-badger/ui.sh` | Shell library |
@@ -385,8 +386,11 @@ containers.
 
 ## 14. Compatibility and limitations
 
-- Bash 4.3+ (`declare -n`, `mapfile`, `@Q` quoting).
-- GNU coreutils and GNU `find` (`-printf`) are assumed on Linux.
+- Bash 4.3+ (`declare -n`, `mapfile`, `@Q` quoting). Entry points use
+  `#!/usr/bin/env bash`, so macOS needs a Homebrew/PATH Bash 4.3+ (the system
+  `/bin/bash` is 3.2 and will not run the installer).
+- Linux provisioning still assumes GNU coreutils; the macOS-aided paths
+  (report, doctoring, dry runs) avoid GNU-only flags.
 - `~/.config/tmux/tmux.conf` is read by tmux 3.1+; older tmux uses
   `~/.tmux.conf`, which is never overwritten.
 - Debian/Ubuntu expose `fd` as `fdfind` and `bat` as `batcat`.

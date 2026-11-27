@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Ratel Forge - Uninstall Script
 # Removes Ratel Forge configurations and utility scripts using the rollback manifest.
 # Does NOT remove system packages (use your distro's package manager for that).

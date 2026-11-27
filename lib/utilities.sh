@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # shellcheck disable=SC2034  # Variables are consumed by the sourcing script
 # shellcheck disable=SC2088  # Tilde strings are human-readable labels, not paths
 # Ratel Forge - Utility command generation and post-install report
@@ -48,7 +48,7 @@ create_utility_scripts() {
 
     # ── Shared UI helpers (keeps all utilities visually consistent) ──
     cat > "$share_dir/ui.sh" << 'EOF'
-#!/bin/bash
+#!/usr/bin/env bash
 # Ratel Forge — shared terminal UI helpers for utility commands.
 [[ -n "${HB_UI_LOADED:-}" ]] && return 0
 HB_UI_LOADED=1

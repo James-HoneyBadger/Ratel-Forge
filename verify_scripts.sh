@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Ratel Forge Script Verification Tool
 # Tests the installation scripts for common issues and potential problems
 

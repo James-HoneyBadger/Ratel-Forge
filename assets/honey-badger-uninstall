@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Ratel Forge — remove Ratel Forge customizations (keeps system packages)
 set -uo pipefail
 

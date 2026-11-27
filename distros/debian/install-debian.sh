@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Ratel Forge - Debian/Ubuntu Post-Install Script
 # Supports: Debian, Ubuntu, Linux Mint, Pop!_OS, Elementary, Zorin
 
@@ -94,6 +94,10 @@ _hb_add_vscode_repository() {
     hb_register_temp "$gpg_tmp"
     if hb_download "https://packages.microsoft.com/keys/microsoft.asc" "$gpg_tmp" \
         "${HONEY_BADGER_VSCODE_KEY_SHA256:-}"; then
+        if ! _hb_key_is_trusted vscode "$gpg_tmp"; then
+            rm -f "$gpg_tmp"
+            return 0
+        fi
         if [[ -s "$gpg_tmp" ]]; then
             gpg --batch --yes --dearmor <"$gpg_tmp" \
                 | hb_sudo tee "$apt_dir/trusted.gpg.d/packages.microsoft.gpg" >/dev/null
@@ -112,7 +116,7 @@ _hb_add_vscode_repository() {
 
 # Install NodeSource's apt repository without executing their setup script.
 # The major version is pinned (HONEY_BADGER_NODE_MAJOR) so the source URL is
-# reproducible; the keyring is verified when a digest is supplied.
+# reproducible; the signing key must match a pinned fingerprint.
 # shellcheck disable=SC2120  # callers and tests may pass a custom apt directory
 _hb_add_nodesource_repository() {
     local apt_dir="${1:-/etc/apt}"
@@ -137,6 +141,10 @@ _hb_add_nodesource_repository() {
         rm -f "$key_tmp"
         return 0
     fi
+    if ! _hb_key_is_trusted node "$key_tmp"; then
+        rm -f "$key_tmp"
+        return 0
+    fi
     gpg --batch --yes --dearmor <"$key_tmp" | hb_sudo tee "$keyring" >/dev/null
     hb_sudo chmod 0644 "$keyring"
     printf 'deb [signed-by=%s] https://deb.nodesource.com/node_%s.x nodistro main\n' \
@@ -146,23 +154,99 @@ _hb_add_nodesource_repository() {
     hb_outcome "Would add the Node.js repository" "Node.js repository added"
 }
 
+# ── Third-party repository authorization ────────────────────────────────────
+# Signing-key fingerprints published by each vendor. Only values documented by
+# the publisher belong here; the download URL alone proves nothing about who
+# produced the key.
+_HB_GITHUB_CLI_KEY_FINGERPRINTS=(
+    "2C6106201985B60E6C7AC87323F3D4EA75716059"
+    "7F38BBB59D064DBCB3D84D725612B36462313325"
+)
+
+_hb_third_party_repos_authorized() {
+    [[ "${HONEY_BADGER_ALLOW_THIRD_PARTY_REPOS:-0}" == "1" ]] && return 0
+    if is_noninteractive || [[ "${HONEY_BADGER_ASSUME_YES:-0}" == "1" ]]; then
+        return 1
+    fi
+    hb_confirm "Add third-party apt repositories (Node.js, GitHub CLI, VS Code)?" no
+}
+
+# Accept a downloaded signing key only when its fingerprint is known.
+# usage: _hb_key_is_trusted <vscode|node|github-cli> <key-file>
+_hb_key_is_trusted() {
+    local vendor="$1" key_file="$2" env_name="" hint_env=""
+    local -a allowed_list=()
+
+    case "$vendor" in
+        github-cli)
+            allowed_list=("${_HB_GITHUB_CLI_KEY_FINGERPRINTS[@]}")
+            env_name="HONEY_BADGER_GITHUB_CLI_KEY_FINGERPRINT"
+            ;;
+        vscode)
+            env_name="HONEY_BADGER_VSCODE_KEY_FINGERPRINT"
+            ;;
+        node)
+            env_name="HONEY_BADGER_NODE_KEY_FINGERPRINT"
+            ;;
+        *)
+            log_error "Unknown signing-key vendor: $vendor"
+            return 1
+            ;;
+    esac
+    hint_env="$env_name"
+    if [[ -n "${!env_name:-}" ]]; then
+        allowed_list=("${!env_name}")
+    fi
+
+    if [[ ${#allowed_list[@]} -eq 0 ]]; then
+        if [[ "${HONEY_BADGER_ALLOW_UNVERIFIED_KEYS:-0}" == "1" ]]; then
+            log_warning "Installing the $vendor signing key without fingerprint verification (HONEY_BADGER_ALLOW_UNVERIFIED_KEYS=1)"
+            return 0
+        fi
+        log_warning "Skipping the $vendor repository: no published signing-key fingerprint is pinned"
+        log_info "Set $hint_env=<fingerprint> to enable it."
+        hb_json_add_error "$vendor repository skipped: signing key not verified"
+        return 1
+    fi
+
+    if ! hb_verify_keyring_fingerprint "$key_file" "${allowed_list[@]}"; then
+        log_warning "Skipping the $vendor repository: signing-key fingerprint mismatch"
+        hb_json_add_error "$vendor repository skipped: key fingerprint mismatch"
+        return 1
+    fi
+    log_debug "Verified the $vendor signing-key fingerprint"
+    return 0
+}
+
 add_repositories() {
     hb_next_step "Adding additional repositories..."
 
     # Repository setup fetches keys and rewrites apt sources; skip the
     # whole step in dry-run so the preview stays compact.
     if hb_dry_run; then
-        log_info "[DRY-RUN] Would add the Node.js, GitHub CLI, and VS Code repositories"
+        log_info "[DRY-RUN] Would ask before adding the Node.js, GitHub CLI, and VS Code repositories"
         return 0
     fi
+
+    local universe_added=0
 
     # Add universe repository for Ubuntu
     if command -v add-apt-repository >/dev/null 2>&1; then
         if lsb_release -i 2>/dev/null | grep -q Ubuntu; then
             hb_sudo add-apt-repository universe -y
+            universe_added=1
             log_info "Added Ubuntu universe repository"
         fi
     fi
+
+    if ! _hb_third_party_repos_authorized; then
+        log_warning "Skipping third-party repositories (Node.js, GitHub CLI, VS Code)"
+        log_info "Pass --allow-third-party-repos to enable them."
+        hb_outcome "Would ask before adding third-party repositories" "Third-party repositories skipped"
+        [[ $universe_added -eq 1 ]] && hb_sudo apt update
+        return 0
+    fi
+    export HONEY_BADGER_ALLOW_THIRD_PARTY_REPOS=1
 
     # Node.js: configure NodeSource's apt repository directly. Running their
     # setup script as root would execute unverified remote code, so the signing
@@ -187,7 +271,7 @@ add_repositories() {
     hb_register_temp "$gh_key_tmp"
     if hb_download "https://cli.github.com/packages/githubcli-archive-keyring.gpg" \
         "$gh_key_tmp" "${HONEY_BADGER_GITHUB_CLI_KEY_SHA256:-}"; then
-        if [[ -s "$gh_key_tmp" ]]; then
+        if _hb_key_is_trusted github-cli "$gh_key_tmp" && [[ -s "$gh_key_tmp" ]]; then
             # apt reads keyrings as the unprivileged _apt user, so the download
             # must not keep mktemp's 0600 mode.
             hb_sudo install -m 0644 "$gh_key_tmp" /usr/share/keyrings/githubcli-archive-keyring.gpg 2>/dev/null || {

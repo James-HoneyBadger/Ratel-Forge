@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # shellcheck disable=SC2034  # Variables are consumed by the sourcing script
 # shellcheck disable=SC2088  # Tilde strings are human-readable labels, not paths
 set -euo pipefail
@@ -42,6 +42,7 @@ _HB_VALID_CONFIG_KEYS=(
     HONEY_BADGER_MIN_DISK_GB
     HONEY_BADGER_NPM_GLOBAL_PATH
     HONEY_BADGER_SYSTEM_UPGRADE HONEY_BADGER_ALLOW_DOCKER_GROUP
+    HONEY_BADGER_ALLOW_THIRD_PARTY_REPOS HONEY_BADGER_ALLOW_UNVERIFIED_KEYS
 )
 
 _hb_validate_config() {
@@ -434,6 +435,61 @@ hb_rollback_add_file() {
 }
 
 # ── Verified downloads ──────────────────────────────────────────────────────
+# Print the SHA-256 of a file using whichever implementation is available.
+_hb_sha256() {
+    local file="$1"
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum "$file" 2>/dev/null | awk '{print $1}'
+    elif command -v shasum >/dev/null 2>&1; then
+        shasum -a 256 "$file" 2>/dev/null | awk '{print $1}'
+    elif command -v openssl >/dev/null 2>&1; then
+        openssl dgst -sha256 "$file" 2>/dev/null | awk '{print $NF}'
+    fi
+}
+
+# hb_verify_keyring_fingerprint <key-file> <fingerprint>...
+# Succeeds when the file's primary key matches any expected fingerprint.
+# Comparisons ignore case and spaces; the key never leaves the machine.
+hb_verify_keyring_fingerprint() {
+    local key_file="$1"
+    shift
+    local -a expected=("$@")
+    local -a actual=()
+    local homedir line candidate
+
+    [[ -s "$key_file" ]] || { log_error "Signing key file is missing: $key_file"; return 1; }
+    (( ${#expected[@]} > 0 )) || { log_error "No expected signing-key fingerprint supplied"; return 1; }
+    if ! command -v gpg >/dev/null 2>&1; then
+        log_error "gpg is required to verify the signing-key fingerprint"
+        return 1
+    fi
+
+    homedir="$(mktemp -d 2>/dev/null)" || { log_error "Could not create a temporary GPG home"; return 1; }
+    while IFS= read -r line; do
+        [[ "$line" == fpr:* ]] || continue
+        actual+=("$(printf '%s' "${line#fpr:}" | cut -d: -f1)")
+    done < <(gpg --homedir "$homedir" --batch --with-colons --show-keys "$key_file" 2>/dev/null || true)
+    rm -rf "$homedir"
+
+    if [[ ${#actual[@]} -eq 0 ]]; then
+        log_error "Could not read any key fingerprint from $key_file"
+        return 1
+    fi
+
+    for candidate in "${actual[@]}"; do
+        candidate="${candidate// /}"
+        candidate="${candidate^^}"
+        for line in "${expected[@]}"; do
+            line="${line// /}"
+            line="${line^^}"
+            [[ -n "$line" && "$candidate" == "$line" ]] && return 0
+        done
+    done
+
+    log_error "Signing-key fingerprint did not match the expected value"
+    return 1
+}
+
 # hb_download <url> <dest> [sha256]
 # Fetches to a file, rejects empty responses, and verifies a SHA-256 when one
 # is supplied. Set HONEY_BADGER_REQUIRE_CHECKSUMS=1 to fail closed when callers
@@ -469,7 +525,7 @@ hb_download() {
 
     if [[ -n "$expected" ]]; then
         local actual
-        actual="$(sha256sum "$dest" 2>/dev/null | awk '{print $1}')"
+        actual="$(_hb_sha256 "$dest")"
         if [[ "$actual" != "$expected" ]]; then
             log_error "Checksum mismatch for $url"
             log_info "expected: $expected"
@@ -675,7 +731,16 @@ _hb_json_escape() {
 
 # shellcheck disable=SC2120  # callers and tests may pass an output path
 hb_json_write() {
-    local output_file="${1:-/tmp/honeybadger-summary.json}"
+    local output_file="${1:-}"
+    if [[ -z "$output_file" ]]; then
+        # Real runs keep the summary with the other state; a dry run must not
+        # leave state in a shared, predictable location.
+        if [[ "${HONEY_BADGER_DRY_RUN:-0}" == "1" ]]; then
+            output_file="${_HB_LOG_DIR:-${TMPDIR:-/tmp}}/honeybadger-summary.json"
+        else
+            output_file="${HOME}/.local/share/honey-badger/summary.json"
+        fi
+    fi
     local end_time
     end_time="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     local distro="${HONEY_BADGER_DISTRO:-unknown}"
@@ -710,6 +775,7 @@ hb_json_write() {
 
     # Write to a private temp file and rename it into place: `> /tmp/name`
     # would follow a symlink planted by another local user and truncate it.
+    mkdir -p "$(dirname "$output_file")" 2>/dev/null || true
     local tmp_out
     tmp_out="$(mktemp "${output_file}.XXXXXX" 2>/dev/null || mktemp 2>/dev/null)" || {
         log_warning "Could not create a temporary file for the installation summary"

@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # shellcheck disable=SC2034  # Colour and glyph variables are consumed by the caller
 # shellcheck disable=SC2088  # Tilde strings are human-readable labels, not paths
 # Ratel Forge - Terminal UI layer

@@ -13,6 +13,10 @@ _install_sh() {
         '--non-interactive[Never prompt]' \
         '--check[Run pre-flight checks only]' \
         '--resume[Resume a previous run]' \
+        '--allow-system-upgrade[Allow Debian/Ubuntu package upgrades]' \
+        '--allow-docker-group[Authorize Docker group membership]' \
+        '--allow-third-party-repos[Add third-party apt repositories]' \
+        '--allow-unverified-keys[Install repository keys without a pinned fingerprint]' \
         '--components[Package groups]:groups:(base dev apps)' \
         '--no-banner[Omit the banner]' \
         '--ascii[Use ASCII glyphs]' \

@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Ratel Forge - openSUSE Post-Install Script
 # Supports: openSUSE Tumbleweed, openSUSE Leap, SLES, GeckoLinux
 

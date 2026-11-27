@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Advanced Ratel Forge Script Verification
 # Tests for runtime functionality, security, and potential issues
 
@@ -439,6 +439,46 @@ EOF
         log_pass "Keyrings are readable by the _apt user"
     else
         log_fail "A keyring may keep mktemp's 0600 mode and break apt"
+    fi
+
+    log_test "Third-party repositories require explicit authorization"
+    if ( source distros/debian/install-debian.sh
+         HONEY_BADGER_NONINTERACTIVE=1
+         HONEY_BADGER_ALLOW_THIRD_PARTY_REPOS=0
+         ! _hb_third_party_repos_authorized ) >/dev/null 2>&1 \
+        && ( source distros/debian/install-debian.sh
+             HONEY_BADGER_ALLOW_THIRD_PARTY_REPOS=1
+             _hb_third_party_repos_authorized ) >/dev/null 2>&1; then
+        log_pass "Third-party repositories are opt-in"
+    else
+        log_fail "Repository authorization gate did not behave as expected"
+    fi
+
+    log_test "A signing key without a pinned fingerprint is refused"
+    local fake_key="$apt_dir/fake-key.asc" key_out=""
+    printf -- '-----BEGIN PGP PUBLIC KEY BLOCK-----\n\ninvalid\n-----END PGP PUBLIC KEY BLOCK-----\n' \
+        > "$fake_key"
+    key_out=$( ( source distros/debian/install-debian.sh
+        unset HONEY_BADGER_VSCODE_KEY_FINGERPRINT HONEY_BADGER_ALLOW_UNVERIFIED_KEYS
+        _hb_key_is_trusted vscode "$fake_key" && echo TRUSTED || echo UNTRUSTED ) 2>&1 || true)
+    if [[ "$key_out" == *"UNTRUSTED"* \
+          && "$key_out" == *"no published signing-key fingerprint"* ]]; then
+        log_pass "An unverified signing key is skipped, not trusted"
+    else
+        log_fail "An unverified signing key was accepted: $key_out"
+    fi
+
+    log_test "Signing-key verification fails closed on unreadable key material"
+    if command -v gpg >/dev/null 2>&1; then
+        if ( source lib/common.sh
+             hb_verify_keyring_fingerprint "$fake_key" "0123456789ABCDEF0123456789ABCDEF01234567" ) \
+            >/dev/null 2>&1; then
+            log_fail "Verification accepted a file with no usable key"
+        else
+            log_pass "Verification rejects a file with no matching key"
+        fi
+    else
+        log_warn "gpg is unavailable; skipping fingerprint verification test"
     fi
 
     rm -rf "$apt_dir"

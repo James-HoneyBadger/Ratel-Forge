@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Ratel Forge - Gentoo Post-Install Script
 # Supports: Gentoo Linux, Funtoo
 

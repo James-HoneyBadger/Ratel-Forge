@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Ratel Forge - desktop-layer guard
 # ---------------------------------------------------------------------------
 # Ratel Forge provisions developer tooling only. It must never install or

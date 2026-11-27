@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # shellcheck disable=SC2034  # Variables are consumed by the sourcing script
 # shellcheck disable=SC2088  # Tilde strings are human-readable labels, not paths
 # Ratel Forge - Editor configuration layer

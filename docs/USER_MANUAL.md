@@ -298,7 +298,7 @@ completion, and a JSON install summary.
 | Logs | `~/.local/share/honey-badger/logs/` |
 | Resume state | `~/.local/share/honey-badger/checkpoint` |
 | Rollback manifest | `~/.local/share/honey-badger/rollback-manifest` |
-| JSON summary | `/tmp/honeybadger-summary.json` |
+| JSON summary | `~/.local/share/honey-badger/summary.json` |
 
 Existing files are copied to `<file>.hb-backup` before being replaced. The
 uninstaller restores those backups.
@@ -401,7 +401,7 @@ Your existing values are never overwritten.
 ## 14. Logs and diagnostics
 
 - Per-run logs: `~/.local/share/honey-badger/logs/` (last 5 kept)
-- Install summary: `/tmp/honeybadger-summary.json`
+- Install summary: `~/.local/share/honey-badger/summary.json`
 - Resume state: `~/.local/share/honey-badger/checkpoint`
 - Rollback manifest: `~/.local/share/honey-badger/rollback-manifest`
 

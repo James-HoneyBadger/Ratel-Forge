@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # ─────────────────────────────────────────────────────────────────────────────
 # Ratel Forge — fearless Linux provisioning
 #
@@ -105,6 +105,8 @@ Options
       --resume               Resume a previous run, skipping completed phases
       --allow-system-upgrade Allow Debian/Ubuntu to upgrade existing packages
       --allow-docker-group   Explicitly allow adding the user to the docker group
+      --allow-third-party-repos  Add third-party apt repositories (Debian/Ubuntu)
+      --allow-unverified-keys    Install repository keys without a pinned fingerprint
       --no-banner            Omit the banner
       --ascii                Use ASCII instead of Unicode glyphs
       --no-color             Disable coloured output
@@ -131,6 +133,7 @@ Environment
   HONEY_BADGER_GIT_USERNAME, HONEY_BADGER_GIT_EMAIL
   HONEY_BADGER_LOG_COUNT=5, HONEY_BADGER_NETWORK_TIMEOUT=3
   HONEY_BADGER_NPM_GLOBAL_PATH=~/.npm-global
+  HONEY_BADGER_OS_RELEASE=/path/to/os-release  (testing: synthetic inventory)
   NO_COLOR=1                 Disable colours (https://no-color.org)
 
 Supported distributions
@@ -270,6 +273,8 @@ while [[ $# -gt 0 ]]; do
         --resume)           export HONEY_BADGER_RESUME=1; shift ;;
         --allow-system-upgrade) export HONEY_BADGER_SYSTEM_UPGRADE=1; shift ;;
         --allow-docker-group) export HONEY_BADGER_ALLOW_DOCKER_GROUP=1; shift ;;
+        --allow-third-party-repos) export HONEY_BADGER_ALLOW_THIRD_PARTY_REPOS=1; shift ;;
+        --allow-unverified-keys) export HONEY_BADGER_ALLOW_UNVERIFIED_KEYS=1; shift ;;
         --no-banner)        export HONEY_BADGER_NO_BANNER=1; shift ;;
         --ascii)            export HONEY_BADGER_ASCII=1; shift ;;
         --no-color)         export HONEY_BADGER_NO_COLOR=1; shift ;;
@@ -361,12 +366,13 @@ check_architecture() {
 # can never accidentally capture diagnostic lines along with the result.
 detect_distribution() {
     local distro="" id_like=""
+    local os_release_file="${HONEY_BADGER_OS_RELEASE:-/etc/os-release}"
     HB_DISTRO_FAMILY=""
     HB_DISTRO_LABEL=""
 
-    if [[ -r /etc/os-release ]]; then
+    if [[ -r "$os_release_file" ]]; then
         # shellcheck source=/dev/null
-        . /etc/os-release
+        . "$os_release_file"
         distro="${ID:-}"
         id_like="${ID_LIKE:-}"
         HB_DISTRO_LABEL="${PRETTY_NAME:-${NAME:-$distro}}"

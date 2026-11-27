@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # shellcheck disable=SC2088  # Tilde strings are human-readable labels, not paths
 # Ratel Forge Doctor — diagnose a Ratel Forge installation
 set -uo pipefail
@@ -265,7 +265,13 @@ check_runtime() {
             break
         fi
     done
-    [[ $found -eq 1 ]] || fail "No supported package manager found"
+    if [[ $found -eq 0 ]]; then
+        if [[ "$(uname -s)" == "Linux" ]]; then
+            fail "No supported package manager found"
+        else
+            warn "No supported package manager found (Ratel Forge targets Linux hosts)"
+        fi
+    fi
 
     if [[ -f /run/reboot-required || -f /var/run/reboot-required ]]; then
         warn "A reboot is required to finish applying updates"

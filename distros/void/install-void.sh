@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Ratel Forge - Void Linux Post-Install Script
 # Supports: Void Linux (glibc and musl)
 

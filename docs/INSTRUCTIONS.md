@@ -190,7 +190,7 @@ Rules for a phase:
 
 ## 6. Add a utility command
 
-1. Add `assets/honey-badger-<name>` (executable, `#!/bin/bash`,
+1. Add `assets/honey-badger-<name>` (executable, `#!/usr/bin/env bash`,
    `set -uo pipefail`).
 2. Source `ui.sh`, `install-info`, and `pm.conf` with `-r` guards and provide
    plain fallbacks.

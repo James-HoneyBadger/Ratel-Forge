@@ -10,7 +10,8 @@ _honey_badger_install_sh() {
     local opts="--help --version --type --install-type --list-types --dry-run
         --yes --non-interactive --check --resume --components --no-banner --ascii --no-color
         --verbose --quiet --skip-docker --skip-python --skip-node --skip-nano --skip-shell
-        --skip-git -h -V -t -n -y -v -q"
+        --skip-git --allow-system-upgrade --allow-docker-group --allow-third-party-repos
+        --allow-unverified-keys -h -V -t -n -y -v -q"
 
     case "$prev" in
         --type|--install-type|-t)

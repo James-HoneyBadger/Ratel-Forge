@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Ratel Forge - Arch Linux Post-Install Script
 # Supports: Arch Linux, Manjaro, EndeavourOS, ArcoLinux, Artix
 

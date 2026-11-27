@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Ratel Forge - Fedora/RHEL Post-Install Script
 # Supports: Fedora, RHEL, CentOS, AlmaLinux, Rocky Linux
 

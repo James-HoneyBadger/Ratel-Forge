@@ -16,6 +16,12 @@ Completed in this pass:
 - Configuration values are now parsed and validated without sourcing the configuration file as executable shell.
 - Debian package upgrades require explicit `--allow-system-upgrade` authorization; package metadata refresh and required prerequisites continue normally.
 - Docker service setup requires separate `--allow-docker-group` authorization before user group membership is changed.
+- Third-party apt repositories (Node.js, GitHub CLI, VS Code) require `--allow-third-party-repos`.
+- Repository signing keys are verified against pinned fingerprints; unknown keys are refused unless `--allow-unverified-keys` is given. GitHub CLI fingerprints are pinned from the publisher's documentation.
+- SHA-256 verification works with `sha256sum`, `shasum`, or `openssl`, so checksum enforcement also functions on macOS development hosts.
+- The environment report finds its latest log portably and the doctor treats a missing package manager as a warning on non-Linux hosts.
+- Entry points use `#!/usr/bin/env bash` so macOS developers can run them with a modern Bash.
+- Dry-run JSON summaries are written beside the other state, never to a shared predictable `/tmp` path.
 - Python setup reports pip/pipx failures instead of silently suppressing them.
 - Node.js setup no longer changes npm's persistent prefix configuration and uses pinned global tool versions.
 - Resume state now includes a provisioning-plan fingerprint derived from distribution, install type, components, and skip flags.
@@ -27,8 +33,10 @@ Completed in this pass:
 
 - Bash syntax validation passed.
 - `verify_scripts.sh`: 174/174 passed.
-- `verify_advanced.sh`: 37/38 passed; the remaining assertion had to be rechecked on the macOS host, where `flock` is unavailable.
-- `test_final.sh`: 91/97 passed. The remaining assertions concern report/redaction, interactive menu/disk reporting, and profile-aware doctor output and require isolated follow-up.
+- `verify_advanced.sh`: 40/40 passed.
+- `test_final.sh`: 98/98 passed on macOS with a synthetic inventory for distribution detection.
+- Dry runs completed on macOS for all seven provisioners, both `minimal` and `full` (14 runs). This validates control flow only, not real Linux provisioning.
+- Fingerprint verification of real key material is exercised on Linux CI, where `gpg` is available; the local macOS host skips that one assertion and reports it.
 
 ## Architecture decision
 
@@ -40,11 +48,11 @@ The existing Bash implementation remains the supported implementation for stabil
 - System package removal remains intentionally manual.
 - No complete real plan/replay engine exists yet.
 - Distribution support status remains best-effort until end-to-end provisioning is tested in disposable environments.
+- NodeSource and VS Code do not publish signing-key fingerprints in their install documentation, so those repositories are skipped unless a fingerprint is supplied. Their packages still come from distribution repositories when available.
 - A formal release has not been created.
 
 ## Next priorities
 
-1. Fix remaining smoke-test failures and add focused safety regressions.
-2. Replace remaining broad manifest/config deletion with explicit owned-resource operations.
-3. Expand resumable operations to bind completed operations to a complete immutable plan.
-4. Build a Python vertical slice beginning with Debian inventory, profile resolution, planning, and mock execution.
+1. Add a managed-resource registry so repository definitions, keyrings, and package state are recorded with ownership.
+2. Expand resumable operations to bind completed operations to a complete immutable plan.
+3. Build a Python vertical slice beginning with Debian inventory, profile resolution, planning, and mock execution.

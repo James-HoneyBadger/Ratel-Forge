@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Ratel - Final Smoke Tests
 # Execution-level tests that validate scripts can be sourced and functions work
 
@@ -24,6 +24,11 @@ cleanup_test_sandbox() {
 log_test() { echo -e "${CYAN}[TEST]${NC} $1"; }
 log_pass() { echo -e "${GREEN}[PASS]${NC} $1"; PASSED_TESTS=$((PASSED_TESTS + 1)); }
 log_fail() { echo -e "${RED}[FAIL]${NC} $1"; FAILED_TESTS=$((FAILED_TESTS + 1)); }
+
+# GNU stat uses -c, BSD/macOS stat uses -f. Print the mode (e.g. 600).
+file_mode() {
+    stat -c '%a' "$1" 2>/dev/null || stat -f '%Lp' "$1" 2>/dev/null || true
+}
 
 # ── Test 1: bash -n all scripts ────────────────────────────────────────────
 test_syntax_all() {
@@ -697,6 +702,39 @@ test_phase_resume() {
     else
         log_fail "Resume did not skip exactly the completed phase ($result)"
     fi
+
+    log_test "Resume state from a different plan is discarded"
+    tmp_dir=$(mktemp -d)
+    result=$(
+        export HOME="$tmp_dir"
+        export HONEY_BADGER_ROOT="$SCRIPT_DIR"
+        export HONEY_BADGER_VERBOSITY=0
+        export HONEY_BADGER_DISTRO="debian"
+        export HONEY_BADGER_INSTALL_TYPE="full"
+        source "$SCRIPT_DIR/lib/common.sh"
+
+        ran=0
+        work() { ran=$((ran + 1)); }
+
+        hb_phases_init "full"
+        hb_phase alpha work
+        echo "first:$ran"
+
+        # A new plan (developer profile instead of full) must not inherit the
+        # completed phases recorded for the previous plan.
+        export HONEY_BADGER_RESUME=1
+        export HONEY_BADGER_INSTALL_TYPE="developer"
+        hb_phases_init "$HONEY_BADGER_INSTALL_TYPE"
+        hb_phase alpha work
+        echo "second:$ran"
+    ) 2>/dev/null
+    rm -rf "$tmp_dir"
+
+    if echo "$result" | grep -q 'second:2'; then
+        log_pass "Stale resume state is rejected when the plan changes"
+    else
+        log_fail "Resume reused state from a different plan ($result)"
+    fi
 }
 
 
@@ -704,10 +742,19 @@ test_phase_resume() {
 test_install_type_selection() {
     echo -e "\n=== INSTALL TYPE SELECTION ==="
     log_test "Menu appears before the prompt and the choice is applied"
-    local tmp_dir output
+    local tmp_dir output os_release
     tmp_dir=$(mktemp -d)
+    os_release="$tmp_dir/os-release"
+    # Synthetic inventory: CI runs on real distros, macOS developers do not.
+    cat > "$os_release" << 'ENDOSRELEASE'
+ID=debian
+ID_LIKE=debian
+NAME="Debian GNU/Linux"
+PRETTY_NAME="Debian GNU/Linux 12 (bookworm)"
+ENDOSRELEASE
     # CI=true would force non-interactive mode, so clear it for this test.
-    output=$(printf '2\nn\n' | env -u CI HOME="$tmp_dir" timeout 90 \
+    output=$(printf '2\nn\n' | env -u CI HOME="$tmp_dir" \
+        HONEY_BADGER_OS_RELEASE="$os_release" timeout 90 \
         bash "$SCRIPT_DIR/install.sh" --dry-run --no-color 2>&1 || true)
     rm -rf "$tmp_dir"
 
@@ -1272,7 +1319,7 @@ ENDPKG
     local report_path="$tmp_dir/report.txt" report_mode
     HOME="$tmp_dir" bash "$SCRIPT_DIR/assets/honey-badger-report" \
         --no-log --output "$report_path" >/dev/null 2>&1 || true
-    report_mode=$(stat -c '%a' "$report_path" 2>/dev/null || true)
+    report_mode=$(file_mode "$report_path")
     if [[ -s "$report_path" && "$report_mode" == "600" ]]; then
         log_pass "Report file written with mode 600"
     else

@@ -159,6 +159,8 @@ List them at any time:
 | `--resume` | Resume a previous run, skipping phases already completed |
 | `--allow-system-upgrade` | Allow the Debian/Ubuntu provisioner to upgrade existing packages |
 | `--allow-docker-group` | Explicitly authorize Docker group membership |
+| `--allow-third-party-repos` | Add third-party apt repositories (Node.js, GitHub CLI, VS Code) |
+| `--allow-unverified-keys` | Accept repository signing keys without a pinned fingerprint |
 | `--components LIST` | Package groups to install: `base`, `dev`, `apps` |
 | `--no-banner` | Omit the banner |
 | `--ascii` | Use ASCII instead of Unicode glyphs |
@@ -189,6 +191,14 @@ the shared library is sourced, so they never create log files or locks.
 | `HONEY_BADGER_MIN_DISK_GB` | integer | Override the profile disk check |
 | `HONEY_BADGER_NPM_GLOBAL_PATH` | path (`~/.npm-global`) | npm global prefix |
 | `HONEY_BADGER_COMPONENTS` | `base,dev,apps` | Same as `--components` |
+| `HONEY_BADGER_SYSTEM_UPGRADE` | `1` | Same as `--allow-system-upgrade` |
+| `HONEY_BADGER_ALLOW_DOCKER_GROUP` | `1` | Same as `--allow-docker-group` |
+| `HONEY_BADGER_ALLOW_THIRD_PARTY_REPOS` | `1` | Same as `--allow-third-party-repos` |
+| `HONEY_BADGER_ALLOW_UNVERIFIED_KEYS` | `1` | Accept repository keys without a pinned fingerprint |
+| `HONEY_BADGER_VSCODE_KEY_FINGERPRINT` | fingerprint | Expected VS Code signing-key fingerprint |
+| `HONEY_BADGER_NODE_KEY_FINGERPRINT` | fingerprint | Expected NodeSource signing-key fingerprint |
+| `HONEY_BADGER_GITHUB_CLI_KEY_FINGERPRINT` | fingerprint | Override the pinned GitHub CLI fingerprints |
+| `HONEY_BADGER_OS_RELEASE` | path | Testing only: synthetic inventory instead of `/etc/os-release` |
 | `HONEY_BADGER_REQUIRE_CHECKSUMS` | `1` | Fail downloads that have no SHA-256 |
 | `HONEY_BADGER_GITHUB_CLI_KEY_SHA256` | hex | Expected GitHub CLI key digest |
 | `HONEY_BADGER_VSCODE_KEY_SHA256` | hex | Expected VS Code key digest |
@@ -467,7 +477,9 @@ make guard    # fail if desktop-environment or login code reappears
 | Need to undo | `bash uninstall.sh` or `honey-badger-uninstall`; config files you edited after installing are kept, and packages are left to your package manager |
 
 Logs live in `~/.local/share/honey-badger/logs/` (rotated, 5 by default). The
-universal installer also writes a summary to `/tmp/honeybadger-summary.json`.
+universal installer also writes a summary to
+`~/.local/share/honey-badger/summary.json` (dry runs write it to the temporary
+dry-run log directory instead).
 
 ## Contributing
 
