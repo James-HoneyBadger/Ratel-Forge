@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Run the Bash installer's full lifecycle in a disposable Debian container.
+#
+# The container gets a non-root user with passwordless sudo, matching how the
+# installer is meant to run. Nothing on the host is touched.
+#
+# Usage: scripts/lifecycle-check.sh [image]
+set -euo pipefail
+
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+image="${1:-${RF_LIFECYCLE_IMAGE:-debian:12}}"
+profile="${RF_PROFILE:-minimal}"
+
+if ! command -v docker >/dev/null 2>&1; then
+    printf 'docker is required for the lifecycle check; skipping\n' >&2
+    exit 0
+fi
+if ! docker info >/dev/null 2>&1; then
+    printf 'docker daemon is not running; skipping lifecycle check\n' >&2
+    exit 0
+fi
+
+printf 'Running the Debian lifecycle (%s) in %s\n' "$profile" "$image"
+docker run --rm \
+    -e "RF_PROFILE=$profile" \
+    -v "$PWD":/forge:ro \
+    -w /forge \
+    "$image" \
+    bash scripts/lifecycle-prep.sh

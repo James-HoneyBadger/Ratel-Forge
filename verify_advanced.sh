@@ -621,6 +621,70 @@ test_state_and_uninstall_safety() {
     rm -rf "$sandbox"
 }
 
+# ── Provisioning resilience ─────────────────────────────────────────────────
+# Defects found by running the installer in a real container, kept fixed.
+test_provisioning_resilience() {
+    echo -e "\n=== PROVISIONING RESILIENCE ==="
+
+    log_test "systemd is only used when it is actually running"
+    if ( source lib/common.sh
+         ! hb_systemd_running ) >/dev/null 2>&1; then
+        log_pass "A host without /run/systemd/system is detected"
+    else
+        log_fail "systemd was reported as running without its runtime directory"
+    fi
+    if grep -q 'hb_systemd_running' lib/common.sh \
+        && grep -q 'systemd is not running here' lib/common.sh; then
+        log_pass "Service management guards against a missing init system"
+    else
+        log_fail "Service management still assumes a running systemd"
+    fi
+
+    log_test "A Docker service failure is reported, not fatal"
+    local docker_body
+    docker_body="$(awk '/^setup_docker\(\)/,/^}/' lib/common.sh)"
+    if [[ "$docker_body" == *"hb_json_add_error"* && "$docker_body" != *"Docker service start failed"*"return 1"* ]]; then
+        log_pass "Docker service problems are recorded without aborting"
+    else
+        log_fail "A Docker service problem still aborts provisioning"
+    fi
+
+    log_test "Virtual packages without a candidate are skipped"
+    if grep -q 'apt-cache policy' distros/debian/install-debian.sh \
+        && grep -q '(none)' distros/debian/install-debian.sh; then
+        log_pass "Availability is decided by the installation candidate"
+    else
+        log_fail "Availability still trusts apt-cache show"
+    fi
+    if grep -qx 'default-mysql-client' config/packages/debian.conf \
+        && ! grep -qx 'mysql-client' config/packages/debian.conf; then
+        log_pass "Debian uses the real MySQL client package"
+    else
+        log_fail "Debian manifest still names the virtual mysql-client package"
+    fi
+
+    log_test "One bad package does not sink the whole batch"
+    if grep -q 'retrying individually' distros/debian/install-debian.sh \
+        && grep -q 'packages failed:' distros/debian/install-debian.sh; then
+        log_pass "Failed batches fall back to per-package installs"
+    else
+        log_fail "A single bad package can still abort the batch"
+    fi
+
+    log_test "Python setup respects PEP 668"
+    local python_body
+    python_body="$(awk '/^setup_python_dev\(\)/,/^}/' lib/common.sh)"
+    if [[ "$python_body" == *"EXTERNALLY-MANAGED"* ]] \
+        && [[ "$python_body" != *"pip install --user --disable-pip-version-check --upgrade pip"* ]] \
+        && [[ "$python_body" == *"hb_pkg_install pipx"* ]]; then
+        log_pass "pip and pipx come from distribution packages when managed"
+    else
+        log_fail "Python setup still upgrades pip in an externally managed environment"
+    fi
+
+    rm -rf /tmp/rf-resilience-$$
+}
+
 # ── Managed repository registry ─────────────────────────────────────────────
 test_repository_registry() {
     echo -e "\n=== MANAGED REPOSITORY REGISTRY ==="
@@ -797,6 +861,7 @@ run_advanced_tests() {
     test_backup_and_temp_registration
     test_apt_source_reconciliation
     test_state_and_uninstall_safety
+    test_provisioning_resilience
     test_repository_registry
     test_managed_file_drift
     test_color_verbosity

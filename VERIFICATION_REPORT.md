@@ -5,10 +5,11 @@ Current assertion counts for the suites in this repository:
 | Suite | Checks | Purpose |
 |-------|--------|---------|
 | `verify_scripts.sh` | 174 | Static structure, syntax, parity, manifests |
-| `verify_advanced.sh` | 51 | Security, state, uninstall, drift, repository trust |
+| `verify_advanced.sh` | 58 | Security, state, uninstall, drift, repository trust |
 | `test_final.sh` | 103 | Execution smoke tests in a throwaway `$HOME` |
 | Python unit tests | 37 | Planning core: catalog, profiles, inventory, planner, executor, CLI |
-| Container integration | 5 assertions | Real install + idempotence in a disposable Debian container |
+| Container integration | 5 assertions | Python core: real install + idempotence in a disposable Debian container |
+| Debian lifecycle | 2 profiles | Bash installer: install, idempotence, uninstall, edit preservation |
 
 Run everything with `make check` (or `make test` for the suites only).
 
@@ -21,6 +22,9 @@ Run everything with `make check` (or `make test` for the suites only).
 - `make integration` performs a **real** package installation in a disposable
   container and asserts idempotence. It has been run locally on Debian 12 and
   runs in CI on `ubuntu-latest`.
+- `make lifecycle` runs the Bash installer end to end (install, verify,
+  idempotence, uninstall) in a `debian:12` container as a non-root user. It has
+  passed locally for both `minimal` and `developer` and runs in CI.
 - All seven provisioners complete a **dry run** on macOS against synthetic
   inventories (`minimal` and `full`). A dry run proves control flow and output,
   not real package installation.

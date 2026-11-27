@@ -587,6 +587,12 @@ hb_check_network() {
 
 
 # ── Unified service enablement (cross-init-system) ─────────────────────────
+# systemctl exists in containers and chroots where systemd is not PID 1; the
+# runtime directory is the reliable signal that the bus is actually usable.
+hb_systemd_running() {
+    [[ -d /run/systemd/system ]]
+}
+
 hb_enable_service() {
     local service_name="$1"
     if [[ "$HONEY_BADGER_DRY_RUN" == "1" ]]; then
@@ -595,6 +601,10 @@ hb_enable_service() {
     fi
     # systemd
     if command -v systemctl >/dev/null 2>&1; then
+        if ! hb_systemd_running; then
+            log_warning "systemd is not running here; $service_name was not enabled"
+            return 0
+        fi
         hb_sudo systemctl enable "$service_name" 2>/dev/null || true
         log_debug "Enabled $service_name via systemd"
         return 0
@@ -938,17 +948,19 @@ setup_docker() {
         return 0
     fi
 
-    # Enable service (systemd)
+    # The image is installed at this point. A service that will not start is a
+    # real problem, but aborting would discard an otherwise complete install, so
+    # it is recorded as a failure in the summary and reported, not hidden.
     if command -v systemctl >/dev/null 2>&1; then
-        if ! hb_sudo systemctl enable docker; then
-            hb_json_add_error "Docker service enable failed"
-            log_error "Docker service enable failed"
-            return 1
-        fi
-        if ! hb_sudo systemctl start docker; then
-            hb_json_add_error "Docker service start failed"
-            log_error "Docker service start failed"
-            return 1
+        if ! hb_systemd_running; then
+            log_warning "systemd is not running here; Docker was installed but not started"
+            log_info "Start it from your init system, then log in again for group changes"
+        elif ! hb_sudo systemctl enable docker; then
+            hb_json_add_error "Docker service could not be enabled"
+            log_warning "Docker could not be enabled at boot; enable it manually"
+        elif ! hb_sudo systemctl start docker; then
+            hb_json_add_error "Docker service could not be started"
+            log_warning "Docker is installed but not running; start it manually"
         fi
     fi
 
@@ -976,6 +988,40 @@ setup_docker() {
     hb_json_add_config "docker-group"
 }
 
+# ── Distribution package installation ──────────────────────────────────────
+# A small, explicit mapping used when a component needs one package outside the
+# manifests (for example pipx). Returns non-zero when the manager is unknown or
+# the install fails; callers must report that rather than assume success.
+hb_pkg_install() {
+    if [[ $# -eq 0 ]]; then
+        log_error "hb_pkg_install requires at least one package name"
+        return 2
+    fi
+    if hb_dry_run; then
+        log_info "[DRY-RUN] Would install packages: $*"
+        return 0
+    fi
+
+    if command -v apt-get >/dev/null 2>&1; then
+        hb_sudo apt-get install -y --no-install-recommends "$@"
+    elif command -v dnf >/dev/null 2>&1; then
+        hb_sudo dnf install -y "$@"
+    elif command -v pacman >/dev/null 2>&1; then
+        hb_sudo pacman -S --needed --noconfirm "$@"
+    elif command -v zypper >/dev/null 2>&1; then
+        hb_sudo zypper --non-interactive install "$@"
+    elif command -v xbps-install >/dev/null 2>&1; then
+        hb_sudo xbps-install -y "$@"
+    elif command -v emerge >/dev/null 2>&1; then
+        hb_sudo emerge --ask=n "$@"
+    elif command -v slackpkg >/dev/null 2>&1; then
+        hb_sudo slackpkg install "$@"
+    else
+        log_error "No supported package manager found for: $*"
+        return 1
+    fi
+}
+
 # ── Python development setup ────────────────────────────────────────────────
 setup_python_dev() {
     if hb_skip_component "python"; then
@@ -984,7 +1030,7 @@ setup_python_dev() {
     fi
 
     if hb_dry_run; then
-        log_info "[DRY-RUN] Would install pip, setuptools, wheel, and pipx"
+        log_info "[DRY-RUN] Would ensure pip and pipx are available (distribution packages first)"
         return 0
     fi
 
@@ -998,16 +1044,42 @@ setup_python_dev() {
         return 0
     fi
 
-    if ! "$python_cmd" -m pip install --user --disable-pip-version-check --upgrade pip setuptools wheel; then
-        hb_json_add_error "Python base tooling installation failed"
-        log_error "Python base tooling installation failed"
-        return 1
+    # PEP 668: modern distributions mark the system interpreter as externally
+    # managed and refuse user installs. Upgrading pip from PyPI there is exactly
+    # the behaviour that rule exists to prevent, so use distro packages instead.
+    local externally_managed=false
+    if "$python_cmd" -c 'import sysconfig, sys
+sys.exit(0 if (__import__("pathlib").Path(sysconfig.get_path("stdlib")) / "EXTERNALLY-MANAGED").exists() else 1)' 2>/dev/null; then
+        externally_managed=true
     fi
-    if ! "$python_cmd" -m pip install --user --disable-pip-version-check pipx; then
-        hb_json_add_error "pipx installation failed"
-        log_error "pipx installation failed"
-        return 1
+
+    if ! "$python_cmd" -m pip --version >/dev/null 2>&1; then
+        if ! hb_pkg_install python3-pip; then
+            hb_json_add_error "Could not install pip"
+            log_error "Could not install pip; Python tooling is incomplete"
+            return 1
+        fi
     fi
+
+    if ! command -v pipx >/dev/null 2>&1; then
+        # Distro packages are preferred: they are tracked by the package
+        # manager, updated with the system, and unaffected by PEP 668.
+        if hb_pkg_install pipx; then
+            log_info "pipx installed from distribution packages"
+        elif [[ "$externally_managed" == "false" ]] &&
+             "$python_cmd" -m pip install --user --disable-pip-version-check pipx; then
+            log_info "pipx installed with user pip"
+        else
+            hb_json_add_error "pipx installation failed"
+            log_error "pipx installation failed"
+            return 1
+        fi
+    fi
+
+    if [[ "$externally_managed" == "true" ]]; then
+        log_info "System Python is externally managed; pip, setuptools, and wheel stay as the distribution provides them"
+    fi
+
     log_success "Python development environment configured"
 }
 

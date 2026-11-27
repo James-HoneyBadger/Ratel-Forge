@@ -36,7 +36,7 @@ Completed in this pass:
 
 - Bash syntax validation passed.
 - `verify_scripts.sh`: 174/174 passed.
-- `verify_advanced.sh`: 51/51 passed.
+- `verify_advanced.sh`: 58/58 passed.
 - `test_final.sh`: 103/103 passed on macOS with a synthetic inventory for distribution detection.
 - Dry runs completed on macOS for all seven provisioners, both `minimal` and `full` (14 runs). This validates control flow only, not real Linux provisioning.
 - Fingerprint verification of real key material is exercised on Linux CI, where `gpg` is available; the local macOS host skips that one assertion and reports it.
@@ -92,6 +92,24 @@ a disposable Linux machine. The shell installer remains the supported path.
   the installer writes; a matching filename is not enough.
 - `honey-badger-doctor` reports how many managed repositories exist and how many
   lack fingerprint verification.
+
+## Bash installer lifecycle evidence
+
+Recorded on 2026-11-27 in a disposable `debian:12` container, running as a
+non-root user with passwordless sudo (`scripts/lifecycle-check.sh`):
+
+| Profile | Steps exercised |
+|---------|-----------------|
+| `minimal` | install -> verify metadata and binaries -> second run duplicates nothing -> report is redacted -> user edit preserved -> uninstall removes its own files |
+| `developer` | the same, plus pip, pipx, node, npm, and the pinned TypeScript install |
+
+Four real defects were found and fixed by this exercise: PEP 668 pip installs,
+a virtual package (`mysql-client`) aborting the package batch, batch failures
+leaving everything uninstalled, and a missing systemd aborting a finished
+install. Regression tests for each live in `verify_advanced.sh`.
+
+Reproduce with `make lifecycle` and `RF_PROFILE=developer make lifecycle`.
+The container cannot run systemd, so Docker service startup is not verified.
 
 ## Real execution evidence
 

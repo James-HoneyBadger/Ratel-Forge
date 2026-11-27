@@ -22,9 +22,13 @@ py-test:
 py-syntax:
     python3 -m compileall -q ratelforge tests/python
 
-# Real execution evidence in a disposable Linux container
+# Real execution evidence for the Python core in a disposable container
 integration:
     scripts/integration-check.sh
+
+# Full install/uninstall lifecycle for the Bash installer in a Debian container
+lifecycle:
+    scripts/lifecycle-check.sh
 
 # Run the shell suites and the Python unit tests
 test: py-test

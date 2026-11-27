@@ -19,7 +19,7 @@ outruns its evidence.
 
 | Family | Tier | Evidence |
 |--------|------|----------|
-| Debian (12) | Tested (partial) | The Python planning core installed `git curl wget tmux jq ripgrep fd-find bat` in a disposable `python:3.12-slim-bookworm` container, verified the binaries, and re-ran to confirm idempotence (`make integration`). The Bash provisioner has **not** been run end to end. |
+| Debian (12) | Tested (partial) | Full lifecycle of the Bash installer in a disposable `debian:12` container as a non-root user with sudo, for both `minimal` and `developer`: install, verify metadata, second run makes no duplicate changes, environment report is redacted, a user edit survives uninstall, and uninstall removes what it created (`make lifecycle`, `RF_PROFILE=developer make lifecycle`). The `developer` run also verified pip, pipx, node, npm, and the pinned TypeScript install. The Python planning core separately installed packages and proved idempotence (`make integration`). |
 | Arch | Experimental | Static checks, manifest validation, and dry runs only. |
 | Fedora | Experimental | Static checks, manifest validation, and dry runs only. |
 | openSUSE | Experimental | Static checks, manifest validation, and dry runs only. |
@@ -36,6 +36,22 @@ A dry run exercises argument parsing, distribution detection, pre-flight checks,
 plan construction, phase orchestration, and output formatting. It does not
 download packages, install anything, or confirm that a package name exists in
 the distribution's repositories.
+
+## Defects found by running it
+
+The first real Debian runs found and fixed four defects that no dry run exposed:
+
+1. `pip install --user` failed on Debian 12 under PEP 668, aborting the
+   `developer` profile. pip and pipx now come from distribution packages.
+2. `mysql-client` is a virtual package with no candidate; naming it aborted the
+   entire developer package batch. The manifest now uses `default-mysql-client`,
+   and availability is decided by the installation candidate.
+3. A single bad package could leave every other package uninstalled. Failed
+   batches now fall back to per-package installs and report exactly what failed.
+4. `systemctl start docker` failed in a container without systemd and aborted a
+   finished install. Service management now checks that systemd is running, and
+   a service that will not start is recorded as a partial failure instead of
+   destroying the run.
 
 ## Promotion criteria
 

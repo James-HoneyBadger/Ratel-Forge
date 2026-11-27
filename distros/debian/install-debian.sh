@@ -374,6 +374,14 @@ add_repositories() {
 }
 
 # ── Package installation ────────────────────────────────────────────────────
+# `apt-cache show` succeeds for virtual packages that have no installation
+# candidate (mysql-client on Debian 12), so ask for the candidate explicitly.
+hb_apt_has_candidate() {
+    local package="$1" candidate
+    candidate="$(apt-cache policy "$package" 2>/dev/null |
+        awk '/^  Candidate:/ { print $2; exit }')"
+    [[ -n "$candidate" && "$candidate" != "(none)" ]]
+}
 install_apt_packages() {
     local -n packages_ref=$1
     local package_type="$2"
@@ -387,27 +395,50 @@ install_apt_packages() {
     fi
     hb_next_step "Installing $package_type packages..."
     local -a available_packages=()
+    local package
     for package in "${packages_ref[@]}"; do
         if dpkg -l "$package" 2>/dev/null | grep -q "^ii"; then
             log_info "$package already installed"
-        elif apt-cache show "$package" >/dev/null 2>&1; then
+        elif hb_apt_has_candidate "$package"; then
             available_packages+=("$package")
         else
             log_warning "$package not available in repositories"
         fi
     done
-    if [[ ${#available_packages[@]} -gt 0 ]]; then
+    if [[ ${#available_packages[@]} -eq 0 ]]; then
+        log_info "All $package_type packages already installed or unavailable"
+        return 0
+    fi
+
+    local -a failed_packages=()
+    if hb_sudo apt install -y \
+        -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold \
+        "${available_packages[@]}"; then
+        for package in "${available_packages[@]}"; do hb_json_add_package "$package"; done
+        hb_outcome "Would install $package_type packages" "Installed $package_type packages"
+        return 0
+    fi
+
+    # A single unacceptable name aborts the whole batch, which would silently
+    # leave every other package uninstalled. Retry one at a time so one bad
+    # entry costs one package, not the profile.
+    log_warning "Batch install of $package_type packages failed; retrying individually"
+    for package in "${available_packages[@]}"; do
         if hb_sudo apt install -y \
             -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold \
-            "${available_packages[@]}"; then
-            for p in "${available_packages[@]}"; do hb_json_add_package "$p"; done
-            hb_outcome "Would install $package_type packages" "Installed $package_type packages"
+            "$package" >/dev/null 2>&1; then
+            hb_json_add_package "$package"
         else
-            log_warning "Some $package_type packages failed to install"
-            hb_json_add_error "Some $package_type packages failed"
+            log_warning "Could not install $package"
+            failed_packages+=("$package")
         fi
+    done
+
+    if [[ ${#failed_packages[@]} -eq 0 ]]; then
+        hb_outcome "Would install $package_type packages" "Installed $package_type packages"
     else
-        log_info "All $package_type packages already installed or unavailable"
+        hb_json_add_error "$package_type packages failed: ${failed_packages[*]}"
+        log_warning "Some $package_type packages failed to install: ${failed_packages[*]}"
     fi
 }
 
