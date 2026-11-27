@@ -20,6 +20,7 @@ Completed in this pass:
 - Repository signing keys are verified against pinned fingerprints; unknown keys are refused unless `--allow-unverified-keys` is given. GitHub CLI fingerprints are pinned from the publisher's documentation.
 - SHA-256 verification works with `sha256sum`, `shasum`, or `openssl`, so checksum enforcement also functions on macOS development hosts.
 - The environment report finds its latest log portably and the doctor treats a missing package manager as a warning on non-Linux hosts.
+- `honey-badger-doctor` reports configuration drift by comparing managed files with their recorded digests, without modifying them.
 - Entry points use `#!/usr/bin/env bash` so macOS developers can run them with a modern Bash.
 - Dry-run JSON summaries are written beside the other state, never to a shared predictable `/tmp` path.
 - Python setup reports pip/pipx failures instead of silently suppressing them.

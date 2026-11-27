@@ -621,6 +621,61 @@ test_state_and_uninstall_safety() {
     rm -rf "$sandbox"
 }
 
+# ── Managed-file drift reporting ────────────────────────────────────────────
+test_managed_file_drift() {
+    echo -e "\n=== MANAGED FILE DRIFT ==="
+
+    local sandbox
+    sandbox="$(mktemp -d)"
+    mkdir -p "$sandbox/.local/share/honey-badger"
+
+    digest_of() {
+        if command -v sha256sum >/dev/null 2>&1; then
+            sha256sum "$1" | awk '{print $1}'
+        elif command -v shasum >/dev/null 2>&1; then
+            shasum -a 256 "$1" | awk '{print $1}'
+        else
+            openssl dgst -sha256 "$1" | awk '{print $NF}'
+        fi
+    }
+
+    local managed="$sandbox/managed.conf"
+    printf '# Managed by Ratel Forge\nv1\n' > "$managed"
+    local digest
+    digest="$(digest_of "$managed")"
+    printf 'FILE:%s:%s\n' "$digest" "$managed" \
+        > "$sandbox/.local/share/honey-badger/rollback-manifest"
+
+    log_test "Doctor accepts an unmodified managed file"
+    local out
+    out=$(HOME="$sandbox" bash assets/honey-badger-doctor --json 2>&1 || true)
+    if [[ "$out" == *"Managed files match what Ratel Forge installed"* ]]; then
+        log_pass "Unmodified managed file is reported as matching"
+    else
+        log_fail "Doctor did not confirm the managed file"
+    fi
+
+    log_test "Doctor reports a managed file changed after installation"
+    printf '# Managed by Ratel Forge\nv2 user edit\n' > "$managed"
+    out=$(HOME="$sandbox" bash assets/honey-badger-doctor --json 2>&1 || true)
+    if [[ "$out" == *"managed file(s) changed since installation"* ]]; then
+        log_pass "Drift is reported as a warning"
+    else
+        log_fail "Doctor did not report managed-file drift"
+    fi
+
+    log_test "Doctor reports a missing managed file"
+    rm -f "$managed"
+    out=$(HOME="$sandbox" bash assets/honey-badger-doctor --json 2>&1 || true)
+    if [[ "$out" == *"managed file(s) are missing"* ]]; then
+        log_pass "Missing managed files are reported"
+    else
+        log_fail "Doctor did not report a missing managed file"
+    fi
+
+    rm -rf "$sandbox"
+}
+
 # ── Color and verbosity control ──────────────────────────────────────────────
 test_color_verbosity() {
     echo -e "\n=== COLOR & VERBOSITY CONTROL ==="
@@ -671,6 +726,7 @@ run_advanced_tests() {
     test_backup_and_temp_registration
     test_apt_source_reconciliation
     test_state_and_uninstall_safety
+    test_managed_file_drift
     test_color_verbosity
 
     local TOTAL_TESTS=$((PASSED_TESTS + FAILED_TESTS))

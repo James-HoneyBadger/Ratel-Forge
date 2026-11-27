@@ -346,7 +346,7 @@ one design system from start to finish:
 | `honey-badger-install --search <term>` | Search the repositories |
 | `honey-badger-install --remove <pkg…>` | Remove packages |
 | `honey-badger-report [--output FILE]` | Redacted environment report for bug reports |
-| `honey-badger-doctor [--json]` | Diagnose metadata, utilities, toolchains, shell setup, SSH permissions, locale, and runtime issues |
+| `honey-badger-doctor [--json]` | Diagnose metadata, utilities, toolchains, shell setup, SSH permissions, locale, managed-file drift, and runtime issues |
 | `honey-badger-uninstall` | Remove Ratel Forge customizations (keeps packages) |
 
 Most commands source a shared `~/.local/share/honey-badger/ui.sh`, so they look

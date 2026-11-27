@@ -356,7 +356,10 @@ file. Review the report before sharing it.
 Checks install metadata, utility commands, toolchains, duplicate `PATH` entries,
 shell-fragment installation, `EDITOR`, `~/.ssh` permissions, UTF-8 locale,
 inotify watch limits, the npm prefix, the Docker socket, package-manager
-availability, and Git identity. Exits `1` when a blocking problem is found.
+availability, Git identity, and configuration drift. Drift compares each managed
+file with the SHA-256 recorded at install time and warns when a file was edited
+or removed; it never rewrites your changes. Exits `1` when a blocking problem is
+found.
 
 ### `honey-badger-uninstall [--dry-run]`
 
