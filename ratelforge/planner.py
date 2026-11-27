@@ -10,6 +10,7 @@ from .adapters import PackageManagerAdapter, get_adapter
 from .models import (
     ACTION_INSTALL,
     ACTION_SATISFIED,
+    ACTION_SYNC,
     ACTION_UNAVAILABLE,
     Capability,
     Inventory,
@@ -145,6 +146,24 @@ def build_plan(
                     requires_authorization=capability.requires_authorization,
                     reason=capability.consequence,
                 )
+            )
+
+    # Repository metadata may be stale or absent (a fresh container has no
+    # package lists at all). Refresh it once, immediately before the first
+    # install, and never when nothing needs installing.
+    if adapter is not None and any(action.kind == ACTION_INSTALL for action in actions):
+        sync = adapter.sync_commands()
+        if sync:
+            actions.insert(
+                0,
+                PlanAction(
+                    capability=f"{adapter.family}.sync",
+                    title="Refresh package metadata",
+                    kind=ACTION_SYNC,
+                    commands=sync,
+                    requires_root=True,
+                    reason="make repository metadata current before installing",
+                ),
             )
 
     profile_ids = tuple(profile.id for profile in profiles)

@@ -16,6 +16,7 @@ from .models import (
     ACTION_PLANNED,
     ACTION_SATISFIED,
     ACTION_SKIPPED,
+    ACTION_SYNC,
     ACTION_UNAVAILABLE,
     ExecutionReport,
     OperationRecord,
@@ -91,7 +92,7 @@ class Executor:
         if action.kind == ACTION_UNAVAILABLE:
             return OperationRecord(action.capability, ACTION_SKIPPED, action.reason or "unavailable")
 
-        if action.kind != ACTION_INSTALL:
+        if action.kind not in (ACTION_INSTALL, ACTION_SYNC):
             return OperationRecord(
                 action.capability, ACTION_SKIPPED, f"no executor for action kind {action.kind!r}"
             )

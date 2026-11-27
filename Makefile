@@ -10,13 +10,14 @@ PYTHON ?= python3
 
 SCRIPTS := install.sh lib/*.sh uninstall.sh distros/*/install-*.sh assets/honey-badger-* scripts/check-no-desktop-layer.sh
 
-.PHONY: help lint syntax shellcheck guard py-syntax py-test test check clean
+.PHONY: help lint syntax shellcheck guard py-syntax py-test integration test check clean
 
 help:
 	@printf "%s\n" \
 	  "make lint      Structural, shellcheck, and desktop-layer guard" \
 	  "make test      Run the shell suites and the Python unit tests" \
 	  "make py-test   Run the Python planning-core tests" \
+	  "make integration  Run the vertical slice in a disposable container" \
 	  "make check     lint + test" \
 	  "make guard     Fail if desktop-environment or login code reappears" \
 	  "make clean     Remove Python caches"
@@ -40,6 +41,9 @@ py-syntax:
 
 py-test:
 	@$(PYTHON) -m unittest discover -s tests/python -t .
+
+integration:
+	@scripts/integration-check.sh
 
 test: py-test
 	@bash verify_scripts.sh

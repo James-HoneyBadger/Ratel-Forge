@@ -9,6 +9,7 @@ from ratelforge.catalog import load_catalog
 from ratelforge.models import (
     ACTION_INSTALL,
     ACTION_SATISFIED,
+    ACTION_SYNC,
     ACTION_UNAVAILABLE,
 )
 from ratelforge.planner import PlanOptions, build_plan
@@ -106,6 +107,23 @@ class PlannerTests(unittest.TestCase):
         )
         self.assertFalse(any(action.capability == "core.search" for action in plan.actions))
         self.assertTrue(any("skipped by request" in line for line in plan.advisories))
+
+    def test_missing_metadata_yields_a_refresh_action(self) -> None:
+        profiles, catalog = profile("core")
+        plan = build_plan(inventory(), profiles, catalog, adapter=debian_adapter())
+
+        self.assertEqual(plan.actions[0].kind, ACTION_SYNC)
+        self.assertEqual(plan.actions[0].commands, (("apt-get", "update"),))
+        self.assertTrue(plan.actions[0].requires_root)
+        self.assertTrue(any("could not be verified" in line for line in plan.advisories))
+
+    def test_no_refresh_action_when_nothing_needs_installing(self) -> None:
+        profiles, catalog = profile("core")
+        installed = ("git", "curl", "wget", "tmux", "jq", "ripgrep", "fd-find", "bat")
+        plan = build_plan(
+            inventory(installed=installed), profiles, catalog, adapter=debian_adapter()
+        )
+        self.assertFalse(any(action.kind == ACTION_SYNC for action in plan.actions))
 
     def test_plan_id_is_stable_and_content_addressed(self) -> None:
         profiles, catalog = profile("core")

@@ -63,6 +63,14 @@ class PackageManagerAdapter(ABC):
     def _foreign_install(self, source: str, names: Sequence[str]) -> tuple[tuple[str, ...], ...]:
         return ()
 
+    def sync_commands(self) -> tuple[tuple[str, ...], ...]:
+        """Commands that refresh repository metadata before installing.
+
+        Empty when the manager needs no explicit refresh.
+        """
+
+        return ()
+
     def available_packages(self, names: Iterable[str]) -> frozenset[str] | None:
         """Return the subset available from the configured repositories.
 
@@ -77,10 +85,16 @@ class PackageManagerAdapter(ABC):
         return bool(self.manager) and shutil.which(self.manager) is not None
 
     def _query_available(self, command: Sequence[str], names: Iterable[str]) -> frozenset[str] | None:
+        names = list(names)
         returncode, stdout = self._runner(command)
         if returncode != 0:
             return None
+        # An empty catalog means the repository metadata was never fetched, not
+        # that nothing exists. Reporting it as "nothing available" would hide a
+        # missing `apt-get update` behind a plausible-looking plan.
         available = set(stdout.split())
+        if not available:
+            return None
         return frozenset(name for name in names if name in available)
 
 

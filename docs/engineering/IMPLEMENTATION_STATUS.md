@@ -59,6 +59,30 @@ Started and tested:
 The Python core is not yet wired into `install.sh` and has not been run against
 a disposable Linux machine. The shell installer remains the supported path.
 
+## Real execution evidence
+
+Recorded on 2026-11-27 in a disposable container
+(`python:3.12-slim-bookworm`, Debian 12, arm64):
+
+| Step | Result |
+|------|--------|
+| `inspect` | detected Debian 12, 105 installed packages |
+| `plan --profile core` | 1 `sync` + 2 `install` actions; availability reported as unverified |
+| `apply --yes` | `executed` for all three actions, result `ok` |
+| Verification | `git`, `curl`, `wget`, `tmux`, `jq`, `rg`, `fdfind`, `batcat` all on PATH |
+| Second `apply` | both capabilities `satisfied`, nothing executed, no metadata refresh |
+
+Reproduce with `make integration`. This is Debian only; the other six families
+still have no real-execution evidence.
+
+### What this does not prove
+
+- No other distribution has been exercised.
+- No configuration layer (shell fragments, editor, repositories) is covered by
+  the Python core yet; only package installation.
+- CI runs the same check on `ubuntu-latest` with Docker; local macOS runs use
+  the same code path.
+
 ## Architecture decision
 
 The existing Bash implementation remains the supported implementation for stabilization. It will be retained until a tested vertical Python slice can provide equivalent or better safety and lifecycle behavior.
@@ -70,12 +94,14 @@ The existing Bash implementation remains the supported implementation for stabil
 - No complete real plan/replay engine exists yet.
 - Distribution support status remains best-effort until end-to-end provisioning is tested in disposable environments.
 - NodeSource and VS Code do not publish signing-key fingerprints in their install documentation, so those repositories are skipped unless a fingerprint is supplied. Their packages still come from distribution repositories when available.
-- The Python core has no real execution evidence on Linux yet and does not
-  replace the Bash provisioner.
+- The Python core has real execution evidence on Debian 12 in a container, but
+  not on other families and not for configuration management. It does not
+  replace the Bash provisioner yet.
 - A formal release has not been created.
 
 ## Next priorities
 
 1. Add a managed-resource registry so repository definitions, keyrings, and package state are recorded with ownership.
 2. Expand resumable operations to bind completed operations to a complete immutable plan.
-3. Run the Python core against disposable Debian and Fedora environments and record real execution evidence.
+3. Repeat the container vertical slice for Fedora and Arch, then add configuration
+   management to the core before considering it a provisioner replacement.

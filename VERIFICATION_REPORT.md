@@ -7,7 +7,8 @@ Current assertion counts for the suites in this repository:
 | `verify_scripts.sh` | 174 | Static structure, syntax, parity, manifests |
 | `verify_advanced.sh` | 46 | Security, state, uninstall, drift, repository trust |
 | `test_final.sh` | 98 | Execution smoke tests in a throwaway `$HOME` |
-| Python unit tests | 35 | Planning core: catalog, profiles, inventory, planner, executor, CLI |
+| Python unit tests | 37 | Planning core: catalog, profiles, inventory, planner, executor, CLI |
+| Container integration | 5 assertions | Real install + idempotence in a disposable Debian container |
 
 Run everything with `make check` (or `make test` for the suites only).
 
@@ -17,6 +18,9 @@ Run everything with `make check` (or `make test` for the suites only).
   pass. They are written to also pass on Linux; CI runs them on Ubuntu.
 - The Python unit tests pass on Python 3.13 locally; CI runs them on Python 3.9
   and 3.13.
+- `make integration` performs a **real** package installation in a disposable
+  container and asserts idempotence. It has been run locally on Debian 12 and
+  runs in CI on `ubuntu-latest`.
 - All seven provisioners complete a **dry run** on macOS against synthetic
   inventories (`minimal` and `full`). A dry run proves control flow and output,
   not real package installation.

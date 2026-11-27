@@ -415,6 +415,25 @@ Run the tests with `make py-test`. `--os-release` lets macOS developers plan
 against synthetic Debian/Fedora inventories; it does not verify real Linux
 provisioning.
 
+### Container integration evidence
+
+`make integration` (or `scripts/integration-check.sh`) runs
+`scripts/container-checks.sh` inside `python:3.12-slim-bookworm` with the
+repository mounted read-only. The container asserts, in order:
+
+1. `inspect` detects the Debian family.
+2. `plan` emits exactly one `sync` action, at least two `install` actions, and
+   reports availability as *unverified* rather than as "nothing exists"
+   (a fresh container has no package indexes).
+3. `apply --yes` installs for real and reports `executed` for each action.
+4. The binaries are present afterwards (`rg`, `fdfind`, `batcat` on Debian).
+5. A second `apply` reports `satisfied`, executes nothing, and does not refresh
+   metadata.
+
+That last step is the idempotence guarantee: an unchanged plan performs no work.
+The host is never modified, and the image may be overridden with
+`RF_TEST_IMAGE=...` or a first argument.
+
 ## 15. Compatibility and limitations
 
 - Bash 4.3+ (`declare -n`, `mapfile`, `@Q` quoting). Entry points use

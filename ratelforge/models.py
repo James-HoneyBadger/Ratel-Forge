@@ -21,6 +21,7 @@ SUPPORTED_FAMILIES = (
 
 # Action kinds are explicit so output never claims success for work that did
 # not happen.
+ACTION_SYNC = "sync"
 ACTION_INSTALL = "install"
 ACTION_SATISFIED = "satisfied"
 ACTION_UNAVAILABLE = "unavailable"

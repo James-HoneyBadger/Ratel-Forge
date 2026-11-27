@@ -112,6 +112,15 @@ jobs:
           python -m ratelforge plan --profile full --os-release /tmp/os-release --json > /tmp/plan.json
           python -c 'import json; p=json.load(open("/tmp/plan.json")); assert p["actions"] and p["plan_id"]; print("plan actions:", len(p["actions"]))'
 
+  python-integration:
+    name: Python core integration (container)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Vertical slice in a disposable Debian container
+        run: scripts/integration-check.sh
+
   distro-dry-run:
     name: Dry-run (${{ matrix.distro }})
     runs-on: ubuntu-latest

@@ -22,6 +22,10 @@ py-test:
 py-syntax:
     python3 -m compileall -q ratelforge tests/python
 
+# Real execution evidence in a disposable Linux container
+integration:
+    scripts/integration-check.sh
+
 # Run the shell suites and the Python unit tests
 test: py-test
     bash verify_scripts.sh
