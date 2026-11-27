@@ -298,6 +298,7 @@ completion, and a JSON install summary.
 | Logs | `~/.local/share/honey-badger/logs/` |
 | Resume state | `~/.local/share/honey-badger/checkpoint` |
 | Rollback manifest | `~/.local/share/honey-badger/rollback-manifest` |
+| Managed repositories | `~/.local/share/honey-badger/repositories.tsv` |
 | JSON summary | `~/.local/share/honey-badger/summary.json` |
 
 Existing files are copied to `<file>.hb-backup` before being replaced, and the
@@ -363,8 +364,9 @@ found.
 
 ### `honey-badger-uninstall [--dry-run]`
 
-Removes Ratel Forge files and restores backups. System packages are left to your
-package manager.
+Removes Ratel Forge files, restores backups, and removes third-party package
+repositories that Ratel Forge recorded as its own. System packages are left to
+your package manager.
 
 ## 12. Shell and tool settings
 

@@ -124,6 +124,7 @@ Colour degrades 256 → ANSI-8 → none; glyphs degrade to ASCII when `--ascii`,
 | Rollback | `hb_rollback_init`, `hb_rollback_add_file`, `hb_rollback_add_group` | Uninstall manifest |
 | Downloads | `hb_download <url> <dest> [sha256]` | curl/wget, HTTPS-only, non-empty, checksum, dry-run no-op |
 | Signing keys | `hb_verify_keyring_fingerprint <file> <fingerprint>...` | Accepts a key only when its fingerprint is pinned |
+| Repositories | `hb_repo_init`, `hb_repo_record`, `hb_repo_recorded`, `hb_repo_sources`, `hb_repo_keyring_for`, `hb_repo_forget`, `hb_repo_list` | Managed third-party repository registry |
 | Network | `hb_check_network` | DNS → `host` → `ping` → `curl` |
 | Services | `hb_enable_service <name>` | systemd/OpenRC/runit/SysV |
 | Components | `hb_component_enabled`, `hb_component_for_label`, `hb_component_allowed`, `hb_effective_components` | Group resolution |
@@ -294,6 +295,7 @@ Unknown keys are ignored with a warning.
 | Install metadata | `~/.local/share/honey-badger/install-info` | Shell assignments |
 | Package commands | `~/.local/share/honey-badger/pm.conf` | Shell assignments |
 | Utility UI | `~/.local/share/honey-badger/ui.sh` | Shell library |
+| Managed repositories | `~/.local/share/honey-badger/repositories.tsv` | Tab-separated: publisher, URL, distributions, key fingerprint, verification, source file, keyring, date, owner |
 
 Log rotation keeps `HONEY_BADGER_LOG_COUNT` files (default 5) and is skipped in
 dry-run.
@@ -443,6 +445,16 @@ The host is never modified, and the image may be overridden with
   (report, doctor, dry runs) avoid GNU-only flags.
 - The Python core plans for all seven families but only Debian probes real
   package availability; other families report availability as unknown.
+- Only the Debian provisioner adds third-party repositories, so only it writes
+  registry records.
+
+### Third-party repository rule
+
+A repository may only be removed or rewritten when either the registry records
+it with `owner=ratelforge`, or the file's content is exactly what the installer
+writes (vendor URL **and** our keyring path). A familiar filename is never
+sufficient. Keyrings are scoped with `signed-by` under `/etc/apt/keyrings/` and
+removed only when no remaining source references them.
 - `~/.config/tmux/tmux.conf` is read by tmux 3.1+; older tmux uses
   `~/.tmux.conf`, which is never overwritten.
 - Debian/Ubuntu expose `fd` as `fdfind` and `bat` as `batcat`.

@@ -126,6 +126,25 @@ check_managed_files() {
     fi
 }
 
+# Third-party repositories are trust decisions; report what was added.
+check_repositories() {
+    local registry="$HB_SHARE/repositories.tsv"
+    if [[ ! -f "$registry" ]]; then
+        skip "No third-party repositories recorded"
+        return 0
+    fi
+    local count unverified
+    count="$(awk -F'\t' 'NR > 1 && $9 == "ratelforge"' "$registry" | wc -l | tr -d ' ')"
+    unverified="$(awk -F'\t' 'NR > 1 && $9 == "ratelforge" && $5 != "fingerprint"' "$registry" | wc -l | tr -d ' ')"
+    if [[ "$count" == "0" ]]; then
+        skip "No third-party repositories recorded"
+    elif [[ "$unverified" != "0" ]]; then
+        warn "${count} managed repository/repositories, ${unverified} without fingerprint verification"
+    else
+        ok "${count} managed repository/repositories, all fingerprint-verified"
+    fi
+}
+
 # The apps and minimal profiles intentionally ship no language toolchains.
 check_toolchain() {
     if [[ ",$components," != *",dev,"* ]]; then
@@ -343,6 +362,7 @@ check_locale
 check_inotify
 check_npm_prefix
 check_managed_files
+check_repositories
 check_runtime
 
 if [[ "$JSON" == "1" ]]; then

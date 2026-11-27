@@ -59,6 +59,19 @@ Started and tested:
 The Python core is not yet wired into `install.sh` and has not been run against
 a disposable Linux machine. The shell installer remains the supported path.
 
+## Managed repository registry
+
+- Every third-party repository the Debian provisioner adds is recorded with
+  publisher, URL, distribution compatibility, signing-key fingerprint,
+  verification method, source file, keyring, timestamp, and ownership.
+- Keyrings moved from broad trust stores (`/etc/apt/trusted.gpg.d`,
+  `/usr/share/keyrings`) to scoped `/etc/apt/keyrings/` entries referenced with
+  `signed-by`.
+- Removal requires a registry record **or** content that matches exactly what
+  the installer writes; a matching filename is not enough.
+- `honey-badger-doctor` reports how many managed repositories exist and how many
+  lack fingerprint verification.
+
 ## Real execution evidence
 
 Recorded on 2026-11-27 in a disposable container

@@ -50,6 +50,40 @@ _hb_vscode_source_files() {
     _hb_apt_source_files 'packages.microsoft.com/repos/code' "${1:-/etc/apt}"
 }
 
+# Repository-specific keyrings live in apt's dedicated directory; they are
+# scoped to their source with signed-by and never added to a global trust store.
+_hb_keyring_dir() {
+    printf '%s/keyrings' "${1:-/etc/apt}"
+}
+
+# A source file is only ours when its content matches what this installer
+# writes: the vendor URL *and* our keyring path. A familiar filename alone is
+# not evidence of ownership.
+_hb_source_is_ours() {
+    local file="$1" url="$2" keyring="$3"
+    [[ -f "$file" ]] || return 1
+    grep -qF "$url" "$file" 2>/dev/null && grep -qF "$keyring" "$file" 2>/dev/null
+}
+
+# Install a downloaded armored key as a scoped, world-readable keyring.
+_hb_install_keyring() {
+    local key_file="$1" keyring="$2"
+    gpg --batch --yes --dearmor <"$key_file" | hb_sudo tee "$keyring" >/dev/null || return 1
+    # apt reads keyrings as the unprivileged _apt user.
+    hb_sudo chmod 0644 "$keyring"
+}
+
+# Record a repository in the managed registry.
+_hb_record_repository() {
+    local publisher="$1" url="$2" source_file="$3" keyring="$4" verification="$5"
+    local compat="unknown"
+    if [[ -r /etc/os-release ]]; then
+        compat="$(. /etc/os-release 2>/dev/null; printf '%s-%s' "${ID:-unknown}" "${VERSION_CODENAME:-${VERSION_ID:-unknown}}")"
+    fi
+    hb_repo_record "$publisher" "$url" "$compat" "${_HB_VERIFIED_FINGERPRINT:--}" \
+        "$verification" "$source_file" "$keyring"
+}
+
 # Configure the VS Code apt repository exactly once. apt refuses to merge two
 # definitions of the same source that disagree on Signed-By ("Conflicting
 # values set for option Signed-By"), which breaks every subsequent apt call.
@@ -74,9 +108,17 @@ _hb_add_vscode_repository() {
         done
 
         if [[ ${#keep[@]} -gt 0 && -f "$legacy" ]]; then
-            hb_sudo rm -f "$legacy"
-            log_info "Removed duplicate VS Code source definition: $legacy"
-            hb_json_add_config "removed-source:$legacy"
+            # Removing a source file requires evidence of ownership: either a
+            # registry record, or content that is exactly what we write.
+            if hb_repo_recorded "$legacy" ||
+               _hb_source_is_ours "$legacy" 'packages.microsoft.com/repos/code' 'packages.microsoft.gpg'; then
+                hb_sudo rm -f "$legacy"
+                hb_repo_forget "$legacy" 2>/dev/null || true
+                log_info "Removed duplicate VS Code source definition: $legacy"
+                hb_json_add_config "removed-source:$legacy"
+            else
+                log_warning "Leaving unrecognised VS Code source file in place: $legacy"
+            fi
         fi
 
         # Prefer the deb822 format maintained by VS Code when reporting.
@@ -89,7 +131,10 @@ _hb_add_vscode_repository() {
     fi
 
     log_info "Adding VS Code repository..."
-    local gpg_tmp
+    local gpg_tmp keyring_dir keyring source_file
+    keyring_dir="$(_hb_keyring_dir "$apt_dir")"
+    keyring="$keyring_dir/packages.microsoft.gpg"
+    source_file="$apt_dir/sources.list.d/vscode.list"
     gpg_tmp="$(mktemp)"
     hb_register_temp "$gpg_tmp"
     if hb_download "https://packages.microsoft.com/keys/microsoft.asc" "$gpg_tmp" \
@@ -98,14 +143,13 @@ _hb_add_vscode_repository() {
             rm -f "$gpg_tmp"
             return 0
         fi
-        if [[ -s "$gpg_tmp" ]]; then
-            gpg --batch --yes --dearmor <"$gpg_tmp" \
-                | hb_sudo tee "$apt_dir/trusted.gpg.d/packages.microsoft.gpg" >/dev/null
-            # apt reads keyrings as the unprivileged _apt user, so a restrictive
-            # umask must not leave the key unreadable.
-            hb_sudo chmod 0644 "$apt_dir/trusted.gpg.d/packages.microsoft.gpg"
-            printf 'deb [arch=amd64,arm64,armhf signed-by=%s/trusted.gpg.d/packages.microsoft.gpg] https://packages.microsoft.com/repos/code stable main\n' "$apt_dir" \
-                | hb_sudo tee "$apt_dir/sources.list.d/vscode.list" >/dev/null
+        mkdir -p "$keyring_dir" 2>/dev/null || hb_sudo mkdir -p "$keyring_dir"
+        if _hb_install_keyring "$gpg_tmp" "$keyring"; then
+            printf 'deb [arch=amd64,arm64,armhf signed-by=%s] https://packages.microsoft.com/repos/code stable main\n' "$keyring" \
+                | hb_sudo tee "$source_file" >/dev/null
+            _hb_record_repository "Microsoft (Visual Studio Code)" \
+                "https://packages.microsoft.com/repos/code" \
+                "$source_file" "$keyring" "fingerprint" 2>/dev/null || true
         fi
     else
         log_warning "Failed to download the VS Code signing key"
@@ -131,7 +175,10 @@ _hb_add_nodesource_repository() {
     fi
 
     log_info "Adding Node.js repository..."
-    local key_tmp keyring="/usr/share/keyrings/nodesource.gpg"
+    local key_tmp keyring_dir keyring source_file
+    keyring_dir="$(_hb_keyring_dir "$apt_dir")"
+    keyring="$keyring_dir/nodesource.gpg"
+    source_file="$apt_dir/sources.list.d/nodesource.list"
     key_tmp="$(mktemp)"
     hb_register_temp "$key_tmp"
     if ! hb_download "https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key" \
@@ -145,11 +192,14 @@ _hb_add_nodesource_repository() {
         rm -f "$key_tmp"
         return 0
     fi
-    gpg --batch --yes --dearmor <"$key_tmp" | hb_sudo tee "$keyring" >/dev/null
-    hb_sudo chmod 0644 "$keyring"
+    mkdir -p "$keyring_dir" 2>/dev/null || hb_sudo mkdir -p "$keyring_dir"
+    _hb_install_keyring "$key_tmp" "$keyring"
     printf 'deb [signed-by=%s] https://deb.nodesource.com/node_%s.x nodistro main\n' \
         "$keyring" "$major" \
-        | hb_sudo tee "$apt_dir/sources.list.d/nodesource.list" >/dev/null
+        | hb_sudo tee "$source_file" >/dev/null
+    _hb_record_repository "NodeSource (Node.js)" \
+        "https://deb.nodesource.com/node_${major}.x" \
+        "$source_file" "$keyring" "fingerprint" 2>/dev/null || true
     rm -f "$key_tmp"
     hb_outcome "Would add the Node.js repository" "Node.js repository added"
 }
@@ -171,9 +221,14 @@ _hb_third_party_repos_authorized() {
     hb_confirm "Add third-party apt repositories (Node.js, GitHub CLI, VS Code)?" no
 }
 
+# Fingerprint verified by the last successful _hb_key_is_trusted call, so the
+# repository registry can say which key was actually trusted.
+_HB_VERIFIED_FINGERPRINT=""
+
 # Accept a downloaded signing key only when its fingerprint is known.
 # usage: _hb_key_is_trusted <vscode|node|github-cli> <key-file>
 _hb_key_is_trusted() {
+    _HB_VERIFIED_FINGERPRINT=""
     local vendor="$1" key_file="$2" env_name="" hint_env=""
     local -a allowed_list=()
 
@@ -201,6 +256,7 @@ _hb_key_is_trusted() {
     if [[ ${#allowed_list[@]} -eq 0 ]]; then
         if [[ "${HONEY_BADGER_ALLOW_UNVERIFIED_KEYS:-0}" == "1" ]]; then
             log_warning "Installing the $vendor signing key without fingerprint verification (HONEY_BADGER_ALLOW_UNVERIFIED_KEYS=1)"
+            _HB_VERIFIED_FINGERPRINT="-"
             return 0
         fi
         log_warning "Skipping the $vendor repository: no published signing-key fingerprint is pinned"
@@ -214,6 +270,19 @@ _hb_key_is_trusted() {
         hb_json_add_error "$vendor repository skipped: key fingerprint mismatch"
         return 1
     fi
+
+    local candidate
+    while IFS= read -r candidate; do
+        [[ "$candidate" =~ ^[0-9A-Fa-f]{40,64}$ ]] || continue
+        for expected in "${allowed_list[@]}"; do
+            if [[ "${candidate^^}" == "${expected//[[:space:]]/}" ]]; then
+                _HB_VERIFIED_FINGERPRINT="${candidate^^}"
+                break 2
+            fi
+        done
+    done < <(gpg --batch --with-colons --show-keys "$key_file" 2>/dev/null |
+        awk -F: '$1 == "fpr" { print $10 }')
+
     log_debug "Verified the $vendor signing-key fingerprint"
     return 0
 }
@@ -269,21 +338,31 @@ add_repositories() {
     local gh_key_tmp
     gh_key_tmp="$(mktemp)"
     hb_register_temp "$gh_key_tmp"
+    local gh_keyring_dir gh_keyring gh_source
+    gh_keyring_dir="$(_hb_keyring_dir /etc/apt)"
+    gh_keyring="$gh_keyring_dir/githubcli-archive-keyring.gpg"
+    gh_source="/etc/apt/sources.list.d/github-cli.list"
     if hb_download "https://cli.github.com/packages/githubcli-archive-keyring.gpg" \
         "$gh_key_tmp" "${HONEY_BADGER_GITHUB_CLI_KEY_SHA256:-}"; then
-        if _hb_key_is_trusted github-cli "$gh_key_tmp" && [[ -s "$gh_key_tmp" ]]; then
-            # apt reads keyrings as the unprivileged _apt user, so the download
-            # must not keep mktemp's 0600 mode.
-            hb_sudo install -m 0644 "$gh_key_tmp" /usr/share/keyrings/githubcli-archive-keyring.gpg 2>/dev/null || {
+        if _hb_key_is_trusted github-cli "$gh_key_tmp"; then
+            mkdir -p "$gh_keyring_dir" 2>/dev/null || hb_sudo mkdir -p "$gh_keyring_dir"
+            # The vendor publishes a binary keyring, not armored text.
+            if hb_sudo install -m 0644 "$gh_key_tmp" "$gh_keyring" 2>/dev/null; then
+                printf 'deb [arch=%s signed-by=%s] https://cli.github.com/packages stable main\n' \
+                    "$(dpkg --print-architecture)" "$gh_keyring" \
+                    | hb_sudo tee "$gh_source" >/dev/null
+                _hb_record_repository "GitHub (CLI)" \
+                    "https://cli.github.com/packages" \
+                    "$gh_source" "$gh_keyring" "fingerprint" 2>/dev/null || true
+            else
                 log_warning "Failed to install the GitHub CLI keyring"
                 hb_json_add_error "GitHub CLI keyring install failed"
-            }
+            fi
         fi
     else
         log_warning "Failed to download GitHub CLI GPG key"
         hb_json_add_error "GitHub CLI GPG key download failed"
     fi
-    echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" | hb_sudo tee /etc/apt/sources.list.d/github-cli.list > /dev/null
 
     # VS Code repository (if not using Snap)
     if ! snap list code >/dev/null 2>&1; then
@@ -444,6 +523,7 @@ main() {
     echo "Started: $(date)" >> "$LOG_FILE"
     hb_json_init
     hb_rollback_init
+    hb_repo_init
     export HONEY_BADGER_DISTRO="debian"
     local install_type="${HONEY_BADGER_INSTALL_TYPE:-full}"
     if hb_skip_active; then

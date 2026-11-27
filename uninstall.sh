@@ -30,6 +30,7 @@ Removes Ratel Forge customizations:
   • Shell fragments (~/.config/ratel/shell) and readline settings (~/.inputrc)
   • CLI tool configuration (bat, ripgrep, tmux, EditorConfig)
   • Restores backed-up config files it owns, or preserves them when edited
+  • Removes third-party package repositories Ratel Forge recorded as its own
   • Clears Ratel Forge data (~/.local/share/honey-badger/)
 
 This script is also installed as `honey-badger-uninstall`, so removal works
@@ -275,6 +276,56 @@ fi
 # ── Remove shell completion ─────────────────────────────────────────────────
 log_info "Checking shell completion..."
 do_remove "${BASH_COMPLETION_USER_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/bash-completion}/completions/honey-badger"
+
+# ── Remove managed third-party repositories ────────────────────────────────
+# Only repositories recorded with owner=ratelforge are touched, and a keyring
+# is removed only when no remaining source still refers to it.
+REPO_REGISTRY="$HOME/.local/share/honey-badger/repositories.tsv"
+if [[ -f "$REPO_REGISTRY" ]]; then
+    log_info "Checking managed third-party repositories..."
+    while IFS=$'\t' read -r publisher url compat fingerprint verification source_file keyring_file _owner; do
+        [[ "$publisher" == \#* ]] && continue
+        [[ -n "$publisher" ]] || continue
+        [[ "$_owner" == "ratelforge" ]] || continue
+
+        case "$source_file" in
+            /etc/apt/*)
+                if [[ -f "$source_file" ]]; then
+                    if [[ $DRY_RUN -eq 1 ]]; then
+                        log_info "Would remove repository source: $source_file ($publisher)"
+                    else
+                        sudo rm -f "$source_file" 2>/dev/null || true
+                        log_success "Removed repository source: $source_file ($publisher)"
+                    fi
+                    removed=$((removed + 1))
+                fi
+                ;;
+            *)
+                log_warning "Leaving unmanaged repository path: $source_file"
+                continue
+                ;;
+        esac
+
+        case "$keyring_file" in
+            /etc/apt/keyrings/*|/usr/share/keyrings/*)
+                [[ -f "$keyring_file" ]] || continue
+                if grep -RqsF "$keyring_file" /etc/apt/sources.list /etc/apt/sources.list.d 2>/dev/null; then
+                    log_info "Keeping $keyring_file (still used by another source)"
+                    continue
+                fi
+                if [[ $DRY_RUN -eq 1 ]]; then
+                    log_info "Would remove keyring: $keyring_file"
+                else
+                    sudo rm -f "$keyring_file" 2>/dev/null || true
+                    log_success "Removed keyring: $keyring_file"
+                fi
+                removed=$((removed + 1))
+                ;;
+            -) : ;;
+            *) log_warning "Leaving unexpected keyring path: $keyring_file" ;;
+        esac
+    done < "$REPO_REGISTRY"
+fi
 
 # ── Remove Ratel Forge data directory ──────────────────────────────────────
 log_info "Checking Ratel Forge data..."

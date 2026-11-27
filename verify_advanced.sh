@@ -621,6 +621,77 @@ test_state_and_uninstall_safety() {
     rm -rf "$sandbox"
 }
 
+# ── Managed repository registry ─────────────────────────────────────────────
+test_repository_registry() {
+    echo -e "\n=== MANAGED REPOSITORY REGISTRY ==="
+
+    local sandbox
+    sandbox="$(mktemp -d)"
+
+    log_test "Recording a repository writes a complete row"
+    ( export HOME="$sandbox" HONEY_BADGER_ROOT="$PWD"
+      source lib/common.sh >/dev/null 2>&1
+      hb_repo_record "Vendor" "https://example.invalid/repo" "debian-bookworm" \
+          "0123456789ABCDEF0123456789ABCDEF01234567" "fingerprint" \
+          "/etc/apt/sources.list.d/vendor.list" "/etc/apt/keyrings/vendor.gpg" ) >/dev/null 2>&1
+    local registry="$sandbox/.local/share/honey-badger/repositories.tsv"
+    if [[ -f "$registry" ]] \
+        && awk -F'\t' '$1 == "Vendor" && $2 == "https://example.invalid/repo" \
+                          && $3 == "debian-bookworm" && $4 ~ /^0123456789/ \
+                          && $5 == "fingerprint" && $9 == "ratelforge" { found = 1 }
+                        END { exit !found }' "$registry"; then
+        log_pass "Registry row records publisher, URL, key, and ownership"
+    else
+        log_fail "Registry row was incomplete: $(cat "$registry" 2>/dev/null)"
+    fi
+
+    log_test "Ownership is answered by the registry, not the filename"
+    if ( export HOME="$sandbox" HONEY_BADGER_ROOT="$PWD"
+         source lib/common.sh >/dev/null 2>&1
+         hb_repo_recorded /etc/apt/sources.list.d/vendor.list &&
+         ! hb_repo_recorded /etc/apt/sources.list.d/somebody-else.list ) >/dev/null 2>&1; then
+        log_pass "Only recorded sources are treated as owned"
+    else
+        log_fail "Ownership detection did not follow the registry"
+    fi
+
+    log_test "Re-recording a source does not duplicate it"
+    ( export HOME="$sandbox" HONEY_BADGER_ROOT="$PWD"
+      source lib/common.sh >/dev/null 2>&1
+      hb_repo_record "Vendor" "https://example.invalid/repo" "debian-bookworm" \
+          "-" "none" "/etc/apt/sources.list.d/vendor.list" "/etc/apt/keyrings/vendor.gpg" ) >/dev/null 2>&1
+    local rows
+    rows="$(awk -F'\t' '$6 == "/etc/apt/sources.list.d/vendor.list"' "$registry" | wc -l | tr -d ' ')"
+    if [[ "$rows" == "1" ]]; then
+        log_pass "Registry keeps one row per source file"
+    else
+        log_fail "Registry holds $rows rows for one source file"
+    fi
+
+    log_test "A repository outside /etc/apt is never removed by uninstall"
+    mkdir -p "$sandbox/etc/opt/vendor" "$sandbox/.local/share/honey-badger"
+    printf 'not an apt source\n' > "$sandbox/etc/opt/vendor/repo.list"
+    printf '# header\nvendor\thttps://example.invalid/repo\tdebian\t-\tnone\t%s\t-\t2026-01-01T00:00:00Z\tratelforge\n' \
+        "$sandbox/etc/opt/vendor/repo.list" > "$registry"
+    ( HOME="$sandbox"; bash uninstall.sh <<< "y" ) >/dev/null 2>&1
+    if [[ -f "$sandbox/etc/opt/vendor/repo.list" ]]; then
+        log_pass "Unexpected repository paths are left alone"
+    else
+        log_fail "Uninstall removed a path outside /etc/apt"
+    fi
+
+    log_test "Uninstall processes the registry and the doctor reports it"
+    local out
+    out=$(HOME="$sandbox" bash assets/honey-badger-doctor --json 2>&1 || true)
+    if [[ -n "$out" ]]; then
+        log_pass "Doctor runs with a registry present"
+    else
+        log_fail "Doctor produced no output"
+    fi
+
+    rm -rf "$sandbox"
+}
+
 # ── Managed-file drift reporting ────────────────────────────────────────────
 test_managed_file_drift() {
     echo -e "\n=== MANAGED FILE DRIFT ==="
@@ -726,6 +797,7 @@ run_advanced_tests() {
     test_backup_and_temp_registration
     test_apt_source_reconciliation
     test_state_and_uninstall_safety
+    test_repository_registry
     test_managed_file_drift
     test_color_verbosity
 

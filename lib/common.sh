@@ -28,6 +28,8 @@ fi
 source "$HONEY_BADGER_ROOT/lib/ui.sh"
 # shellcheck source=lib/packages.sh
 source "$HONEY_BADGER_ROOT/lib/packages.sh"
+# shellcheck source=lib/repos.sh
+source "$HONEY_BADGER_ROOT/lib/repos.sh"
 
 # ── Source config file (with key validation) ────────────────────────────────
 _HB_VALID_CONFIG_KEYS=(
