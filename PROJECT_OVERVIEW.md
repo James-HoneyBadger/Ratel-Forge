@@ -12,6 +12,15 @@ is the honey badger's proper common name — but dropped the `OS` suffix, becaus
 what ships here is a framework, not an operating system. Version 3.0 removed the
 desktop-environment layer entirely.
 
+## Planning core
+
+A Python planning core (`ratelforge/`) is being built alongside the shell
+installer. It produces a reviewable, content-addressed plan before anything
+runs, executes only with explicit authorization, and is covered by unit tests.
+See [README](README.md#planning-core-python) and
+[ADR-002](docs/engineering/ADR-002-Python-Planning-Core.md). The Bash installer
+remains the supported provisioning path.
+
 ## Goals
 
 1. **One entry point** — `install.sh` detects the distribution and dispatches to

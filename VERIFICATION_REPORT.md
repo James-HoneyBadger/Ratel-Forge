@@ -1,17 +1,33 @@
 # Ratel Forge — Verification Report
 
-Current results on Linux, Bash 5.3:
+Current assertion counts for the suites in this repository:
 
-| Suite | Checks | Result |
-|-------|--------|--------|
-| `verify_scripts.sh` | 174 | ✅ all passed |
-| `verify_advanced.sh` | 28 | ✅ all passed |
-| `test_final.sh` | 94 | ✅ all passed |
-| **Total** | **296** | **✅** |
+| Suite | Checks | Purpose |
+|-------|--------|---------|
+| `verify_scripts.sh` | 174 | Static structure, syntax, parity, manifests |
+| `verify_advanced.sh` | 46 | Security, state, uninstall, drift, repository trust |
+| `test_final.sh` | 98 | Execution smoke tests in a throwaway `$HOME` |
+| Python unit tests | 35 | Planning core: catalog, profiles, inventory, planner, executor, CLI |
 
-CI additionally runs `shellcheck` on every script, enforces the desktop-layer
-guard, and dry-runs the installer in Arch, Debian, Fedora, Gentoo, openSUSE,
-Slackware, and Void containers.
+Run everything with `make check` (or `make test` for the suites only).
+
+## Where these results were produced
+
+- The three shell suites pass on **macOS (Apple Silicon, Bash 5.3)** in this
+  pass. They are written to also pass on Linux; CI runs them on Ubuntu.
+- The Python unit tests pass on Python 3.13 locally; CI runs them on Python 3.9
+  and 3.13.
+- All seven provisioners complete a **dry run** on macOS against synthetic
+  inventories (`minimal` and `full`). A dry run proves control flow and output,
+  not real package installation.
+- **Real Linux provisioning is not verified by these results.** Distribution
+  certification requires disposable Linux environments and is tracked in
+  [docs/engineering/IMPLEMENTATION_STATUS.md](docs/engineering/IMPLEMENTATION_STATUS.md).
+- `shellcheck` runs in CI; it may be absent on a developer machine, in which
+  case `make lint` reports that it skipped the check.
+
+Do not read a green suite as proof that a distribution is supported. It is
+evidence that the scripts behave as specified under test.
 
 ## Scope enforced by this release
 
@@ -64,6 +80,12 @@ Runs without executing installer logic:
   `graphical.target`, or display-manager configuration.
 - **Colour control** — `NO_COLOR`, `--no-color`, `--verbose`, `--quiet`,
   `--help` are all present and functional.
+- **State and uninstall safety** — lock files live under `$HOME`, the JSON
+  summary does not follow symlinks, edited managed files are preserved, and
+  digest-bearing manifest entries are authoritative.
+- **Repository trust** — third-party repositories are opt-in, and signing keys
+  must match a pinned fingerprint.
+- **Managed-file drift** — the doctor reports files that changed after install.
 
 ## 3. Execution smoke tests — `test_final.sh`
 
