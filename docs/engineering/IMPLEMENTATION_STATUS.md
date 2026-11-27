@@ -25,7 +25,9 @@ Completed in this pass:
 - Python setup reports pip/pipx failures instead of silently suppressing them.
 - Node.js setup no longer changes npm's persistent prefix configuration and uses pinned global tool versions.
 - Resume state now includes a provisioning-plan fingerprint derived from distribution, install type, components, and skip flags.
-- Rollback ownership now records managed user-home files and utility commands through the rollback manifest.
+- Rollback ownership records managed user-home files and utility commands with
+  a SHA-256 of the content Ratel Forge wrote, so uninstall distinguishes an
+  untouched managed file from one edited later, even when the marker survives.
 - The uninstaller processes owned manifest entries without broadly deleting utility command names.
 - Lock acquisition is skipped cleanly when `flock` is unavailable.
 

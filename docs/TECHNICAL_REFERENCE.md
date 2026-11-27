@@ -289,7 +289,7 @@ Unknown keys are ignored with a warning.
 | Lock | `~/.local/share/honey-badger/install.lock` | PID (flock) |
 | Checkpoint | `~/.local/share/honey-badger/checkpoint` | `CHECKPOINT_*` lines |
 | Phase state | `~/.local/share/honey-badger/phases` | `type:`, `distro:`, phase IDs |
-| Rollback manifest | `~/.local/share/honey-badger/rollback-manifest` | `FILE:`, `PACKAGE:`, `GROUP:` |
+| Rollback manifest | `~/.local/share/honey-badger/rollback-manifest` | `FILE:<sha256\|->:<path>`, `PACKAGE:`, `GROUP:` |
 | JSON summary | `~/.local/share/honey-badger/summary.json` | Schema below |
 | Install metadata | `~/.local/share/honey-badger/install-info` | Shell assignments |
 | Package commands | `~/.local/share/honey-badger/pm.conf` | Shell assignments |

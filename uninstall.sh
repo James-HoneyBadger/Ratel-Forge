@@ -77,6 +77,18 @@ fi
 removed=0
 
 # ── Helper ───────────────────────────────────────────────────────────────────
+# Portable SHA-256; empty when no implementation is available.
+file_digest() {
+    local file="$1"
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum "$file" 2>/dev/null | awk '{print $1}'
+    elif command -v shasum >/dev/null 2>&1; then
+        shasum -a 256 "$file" 2>/dev/null | awk '{print $1}'
+    elif command -v openssl >/dev/null 2>&1; then
+        openssl dgst -sha256 "$file" 2>/dev/null | awk '{print $NF}'
+    fi
+}
+
 do_remove() {
     local target="$1"
     if [[ -e "$target" || -L "$target" ]]; then
@@ -93,8 +105,24 @@ do_remove() {
 # Restore a pre-install backup only while the installed file is still ours.
 # A file edited after installation is preserved, and the backup is left next
 # to it so nothing the user wrote can be lost.
+#   $2 (optional) digest recorded at install time; when present it is
+#   authoritative, because a marker survives edits while content does not.
 do_restore_or_remove() {
-    local target="$1"
+    local target="$1" expected="${2:-}"
+    if [[ -n "$expected" && "$expected" != "-" && -f "$target" ]]; then
+        local actual
+        actual="$(file_digest "$target")"
+        if [[ -n "$actual" && "$actual" != "$expected" ]]; then
+            log_info "Leaving $target (modified after install); backup kept at ${target}.hb-backup"
+            return 0
+        fi
+        if [[ -f "${target}.hb-backup" ]]; then
+            do_restore_backup "${target}.hb-backup"
+        else
+            do_remove "$target"
+        fi
+        return 0
+    fi
     if [[ ! -f "${target}.hb-backup" ]]; then
         do_remove "$target"
         return 0
@@ -108,10 +136,21 @@ do_restore_or_remove() {
     do_restore_backup "${target}.hb-backup"
 }
 
-# Remove a file only when Ratel Forge created it, identified by our marker.
+# Remove a file only when Ratel Forge created it. A recorded digest is
+# authoritative; the marker check is only a fallback for older installs.
 do_remove_if_managed() {
-    local target="$1"
+    local target="$1" expected="${2:-}"
     if [[ ! -f "$target" ]]; then
+        return 0
+    fi
+    if [[ -n "$expected" && "$expected" != "-" ]]; then
+        local actual
+        actual="$(file_digest "$target")"
+        if [[ -n "$actual" && "$actual" != "$expected" ]]; then
+            log_info "Leaving $target (modified after install)"
+            return 0
+        fi
+        do_remove "$target"
         return 0
     fi
     if head -n 5 "$target" 2>/dev/null | grep -qF "Managed by Ratel Forge"; then
@@ -159,35 +198,38 @@ clean_bashrc() {
     removed=$((removed + 1))
 }
 
-# ── Remove generated config (restoring a backup when one exists) ────────────
-log_info "Checking generated configuration..."
-do_restore_or_remove "$HOME/.nanorc"
-do_restore_or_remove "$HOME/.inputrc"
-do_restore_or_remove "$HOME/.editorconfig"
-do_restore_or_remove "$HOME/.config/bat/config"
-do_restore_or_remove "$HOME/.config/ripgrep/config"
-do_restore_or_remove "$HOME/.config/tmux/tmux.conf"
-do_remove "$HOME/.config/ratel"
-do_remove_if_managed "$HOME/.config/git/ignore"
-
-# ── Process rollback manifest ───────────────────────────────────────────────
+# ── Rollback manifest ───────────────────────────────────────────────────────
+# Digest-recording installs are authoritative. Paths handled here are skipped
+# by the legacy fixed list below, so an edited file is never second-guessed.
 MANIFEST="$HOME/.local/share/honey-badger/rollback-manifest"
+declare -A HANDLED=()
+
 if [[ -f "$MANIFEST" ]]; then
     log_info "Processing rollback manifest..."
     while IFS= read -r line; do
         [[ "$line" =~ ^# ]] && continue
         [[ -z "$line" ]] && continue
+        rest=""
+        digest=""
+        target=""
         case "$line" in
             FILE:*)
-                target="${line#FILE:}"
+                # New entries are FILE:<sha256|->:<path>; older ones are FILE:<path>.
+                rest="${line#FILE:}"
+                digest=""
+                if [[ "$rest" =~ ^([0-9a-fA-F]{64}):(.+)$ ]]; then
+                    digest="${BASH_REMATCH[1]}"
+                    target="${BASH_REMATCH[2]}"
+                else
+                    target="$rest"
+                fi
                 case "$target" in
                     "$HOME"/*)
-                        if [[ "$target" == "$HOME/.local/bin/honey-badger-"* || "$target" == "$HOME/.local/share/honey-badger/uninstall.sh" ]]; then
-                            do_remove "$target"
-                        elif [[ -f "$target" && -f "${target}.hb-backup" ]]; then
-                            do_restore_or_remove "$target"
-                        elif [[ -f "$target" ]]; then
-                            do_remove_if_managed "$target"
+                        HANDLED["$target"]=1
+                        if [[ -f "${target}.hb-backup" ]]; then
+                            do_restore_or_remove "$target" "$digest"
+                        else
+                            do_remove_if_managed "$target" "$digest"
                         fi
                         ;;
                     *)
@@ -213,6 +255,21 @@ if [[ -f "$MANIFEST" ]]; then
                 ;;
         esac
     done < "$MANIFEST"
+fi
+
+# Paths from installs predating digest recording. Skipped when the manifest
+# already handled them.
+log_info "Checking generated configuration..."
+for legacy in "$HOME/.nanorc" "$HOME/.inputrc" "$HOME/.editorconfig" \
+              "$HOME/.config/bat/config" "$HOME/.config/ripgrep/config" \
+              "$HOME/.config/tmux/tmux.conf"; do
+    if [[ -z "${HANDLED[$legacy]:-}" ]]; then
+        do_restore_or_remove "$legacy"
+    fi
+done
+do_remove "$HOME/.config/ratel"
+if [[ -z "${HANDLED[$HOME/.config/git/ignore]:-}" ]]; then
+    do_remove_if_managed "$HOME/.config/git/ignore"
 fi
 
 # ── Remove shell completion ─────────────────────────────────────────────────

@@ -31,6 +31,7 @@ setup_nano() {
     if [[ -f "$HONEY_BADGER_ROOT/config/nanorc" ]]; then
         hb_backup_file "$HOME/.nanorc"
         cp "$HONEY_BADGER_ROOT/config/nanorc" ~/.nanorc
+        hb_rollback_add_file "$HOME/.nanorc"
     else
         log_warning "nanorc configuration file not found"
     fi

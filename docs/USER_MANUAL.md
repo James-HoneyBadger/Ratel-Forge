@@ -300,8 +300,11 @@ completion, and a JSON install summary.
 | Rollback manifest | `~/.local/share/honey-badger/rollback-manifest` |
 | JSON summary | `~/.local/share/honey-badger/summary.json` |
 
-Existing files are copied to `<file>.hb-backup` before being replaced. The
-uninstaller restores those backups.
+Existing files are copied to `<file>.hb-backup` before being replaced, and the
+SHA-256 of each managed file is recorded in the rollback manifest. The
+uninstaller restores a backup (or removes the file) only while the content still
+matches what the installer wrote; a file you edited afterwards is left in place
+with its backup beside it.
 
 ## 10. After installation
 

@@ -543,6 +543,63 @@ test_state_and_uninstall_safety() {
         log_fail "Managed file was not restored"
     fi
 
+    digest_of() {
+        if command -v sha256sum >/dev/null 2>&1; then
+            sha256sum "$1" | awk '{print $1}'
+        elif command -v shasum >/dev/null 2>&1; then
+            shasum -a 256 "$1" | awk '{print $1}'
+        else
+            openssl dgst -sha256 "$1" | awk '{print $NF}'
+        fi
+    }
+
+    log_test "Uninstall preserves a marker-bearing file the user edited"
+    local managed="$sandbox/.config/bat/config" managed_digest
+    mkdir -p "$sandbox/.local/share/honey-badger" "$sandbox/.config/bat"
+    printf 'ORIGINAL\n' > "$managed"
+    cp "$managed" "$managed.hb-backup"
+    printf '# Managed by Ratel Forge\n--theme=TwoDark\n' > "$managed"
+    managed_digest="$(digest_of "$managed")"
+    printf 'FILE:%s:%s\n' "$managed_digest" "$managed" \
+        > "$sandbox/.local/share/honey-badger/rollback-manifest"
+    printf '# Managed by Ratel Forge\n--theme=TwoDark\n# my tweak\n' > "$managed"
+    ( HOME="$sandbox"; bash uninstall.sh <<< "y" ) >/dev/null 2>&1
+    if grep -q 'my tweak' "$managed" && [[ -f "$managed.hb-backup" ]]; then
+        log_pass "Recorded digest protects user edits"
+    else
+        log_fail "Uninstall overwrote a file edited after install"
+    fi
+
+    log_test "Uninstall removes an unmodified file whose digest matches"
+    rm -f "$managed" "$managed.hb-backup"
+    printf '# Managed by Ratel Forge\n--theme=TwoDark\n' > "$managed"
+    managed_digest="$(digest_of "$managed")"
+    mkdir -p "$sandbox/.local/share/honey-badger"
+    printf 'FILE:%s:%s\n' "$managed_digest" "$managed" \
+        > "$sandbox/.local/share/honey-badger/rollback-manifest"
+    ( HOME="$sandbox"; bash uninstall.sh <<< "y" ) >/dev/null 2>&1
+    if [[ ! -e "$managed" ]]; then
+        log_pass "Matching digest is removed"
+    else
+        log_fail "Unmodified managed file was left behind"
+    fi
+
+    log_test "Legacy manifest entries without a digest still work"
+    rm -f "$managed"
+    printf 'ORIGINAL3\n' > "$managed"
+    cp "$managed" "$managed.hb-backup"
+    printf '# Managed by Ratel Forge\n--theme=TwoDark\n' > "$managed"
+    mkdir -p "$sandbox/.local/share/honey-badger"
+    printf 'FILE:%s\n' "$managed" \
+        > "$sandbox/.local/share/honey-badger/rollback-manifest"
+    ( HOME="$sandbox"; bash uninstall.sh <<< "y" ) >/dev/null 2>&1
+    if [[ "$(cat "$managed" 2>/dev/null)" == "ORIGINAL3" ]]; then
+        log_pass "Pre-digest manifests restore their backup"
+    else
+        log_fail "Legacy manifest entry was not restored"
+    fi
+    rm -rf "$sandbox/.local/share/honey-badger"
+
     log_test "Uninstall without terminal input exits cleanly"
     local status=0
     ( HOME="$sandbox"; bash uninstall.sh </dev/null ) >/dev/null 2>&1 || status=$?

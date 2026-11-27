@@ -53,9 +53,6 @@ setup_shell() {
 _hb_write_shell_fragments() {
     local shell_dir="$1"
     mkdir -p "$shell_dir"
-    hb_rollback_add_file "$shell_dir/00-env.sh"
-    hb_rollback_add_file "$shell_dir/10-aliases.sh"
-    hb_rollback_add_file "$shell_dir/20-tools.sh"
 
     cat > "$shell_dir/00-env.sh" << 'ENDENV'
 # Ratel Forge — environment defaults
@@ -109,6 +106,11 @@ fi
 
 return 0
 ENDTOOLS
+
+    local fragment
+    for fragment in 00-env.sh 10-aliases.sh 20-tools.sh; do
+        hb_rollback_add_file "$shell_dir/$fragment"
+    done
 }
 
 # ── Readline ────────────────────────────────────────────────────────────────
@@ -127,6 +129,7 @@ set colored-stats on
 "\e[B": history-search-forward
 ENDINPUTRC
     } > "$inputrc"
+    hb_rollback_add_file "$inputrc"
 }
 
 # ── Tool configuration files ────────────────────────────────────────────────
@@ -145,6 +148,7 @@ _hb_write_tool_configs() {
 --style="numbers,changes,header"
 --paging=auto
 ENDBAT
+    hb_rollback_add_file "$bat_dir/config"
 
     hb_backup_file "$rg_dir/config"
     cat > "$rg_dir/config" << 'ENDRG'
@@ -153,6 +157,7 @@ ENDBAT
 --hidden
 --glob=!.git/*
 ENDRG
+    hb_rollback_add_file "$rg_dir/config"
 
     hb_backup_file "$tmux_dir/tmux.conf"
     cat > "$tmux_dir/tmux.conf" << 'ENDTMUX'
@@ -165,6 +170,7 @@ set -g renumber-windows on
 set -g default-terminal "tmux-256color"
 set -ga terminal-overrides ",*256col*:Tc"
 ENDTMUX
+    hb_rollback_add_file "$tmux_dir/tmux.conf"
 
     hb_backup_file "$HOME/.editorconfig"
     cat > "$HOME/.editorconfig" << 'ENDEDITORCONFIG'
@@ -188,6 +194,7 @@ indent_style = tab
 [*.go]
 indent_style = tab
 ENDEDITORCONFIG
+    hb_rollback_add_file "$HOME/.editorconfig"
 
     hb_json_add_config "~/.config/bat/config"
     hb_json_add_config "~/.config/ripgrep/config"

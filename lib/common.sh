@@ -307,7 +307,6 @@ hb_backup_file() {
         log_debug "Backed up $file -> ${file}.hb-backup"
         hb_json_add_config "backup:${file}.hb-backup"
     fi
-    hb_rollback_add_file "$file"
 }
 
 # ── Checkpoint / resume ─────────────────────────────────────────────────────
@@ -424,14 +423,22 @@ hb_rollback_add_group() {
     echo "GROUP:$1:$2" >> "$_HB_ROLLBACK_FILE"
 }
 
+# Record a file whose *current* content Ratel Forge manages. The digest lets
+# uninstall tell an untouched managed file from one the user edited later, and
+# is computed after the file is written so it describes our output.
 hb_rollback_add_file() {
     [[ "${HONEY_BADGER_DRY_RUN:-0}" == "1" ]] && return 0
-    local file="$1"
+    local file="$1" digest="-"
     case "$file" in
         "$HOME"/*) ;;
         *) log_warning "Refusing to record rollback file outside the user home: $file"; return 1 ;;
     esac
-    printf 'FILE:%s\n' "$file" >> "$_HB_ROLLBACK_FILE"
+    if [[ -f "$file" ]]; then
+        digest="$(_hb_sha256 "$file")"
+        [[ -n "$digest" ]] || digest="-"
+    fi
+    mkdir -p "$(dirname "$_HB_ROLLBACK_FILE")" 2>/dev/null || true
+    printf 'FILE:%s:%s\n' "$digest" "$file" >> "$_HB_ROLLBACK_FILE"
 }
 
 # ── Verified downloads ──────────────────────────────────────────────────────
@@ -898,6 +905,7 @@ Thumbs.db
 .idea/
 .vscode/
 ENDGITIGNORE
+        hb_rollback_add_file "$excludes"
         hb_json_add_config "~/.config/git/ignore"
     fi
     _hb_git_default core.excludesFile "$excludes"
