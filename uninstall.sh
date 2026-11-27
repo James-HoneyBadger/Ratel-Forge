@@ -159,13 +159,6 @@ clean_bashrc() {
     removed=$((removed + 1))
 }
 
-# ── Remove utility scripts ──────────────────────────────────────────────────
-log_info "Checking Ratel Forge utility scripts..."
-for script in honey-badger-info honey-badger-update honey-badger-install \
-              honey-badger-report honey-badger-doctor honey-badger-uninstall; do
-    do_remove "$HOME/.local/bin/$script"
-done
-
 # ── Remove generated config (restoring a backup when one exists) ────────────
 log_info "Checking generated configuration..."
 do_restore_or_remove "$HOME/.nanorc"
@@ -186,7 +179,21 @@ if [[ -f "$MANIFEST" ]]; then
         [[ -z "$line" ]] && continue
         case "$line" in
             FILE:*)
-                do_remove "${line#FILE:}"
+                target="${line#FILE:}"
+                case "$target" in
+                    "$HOME"/*)
+                        if [[ "$target" == "$HOME/.local/bin/honey-badger-"* || "$target" == "$HOME/.local/share/honey-badger/uninstall.sh" ]]; then
+                            do_remove "$target"
+                        elif [[ -f "$target" && -f "${target}.hb-backup" ]]; then
+                            do_restore_or_remove "$target"
+                        elif [[ -f "$target" ]]; then
+                            do_remove_if_managed "$target"
+                        fi
+                        ;;
+                    *)
+                        log_warning "Leaving manifest entry outside $HOME: $target"
+                        ;;
+                esac
                 ;;
             GROUP:*:*)
                 group="${line#GROUP:}"

@@ -157,6 +157,8 @@ List them at any time:
 | `--non-interactive` | Never prompt (requires `--type`) |
 | `--check` | Run pre-flight checks only, then exit |
 | `--resume` | Resume a previous run, skipping phases already completed |
+| `--allow-system-upgrade` | Allow the Debian/Ubuntu provisioner to upgrade existing packages |
+| `--allow-docker-group` | Explicitly authorize Docker group membership |
 | `--components LIST` | Package groups to install: `base`, `dev`, `apps` |
 | `--no-banner` | Omit the banner |
 | `--ascii` | Use ASCII instead of Unicode glyphs |

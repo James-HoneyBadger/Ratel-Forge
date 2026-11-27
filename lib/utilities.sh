@@ -120,6 +120,7 @@ ENDINFO
         local src="$HONEY_BADGER_ROOT/assets/honey-badger-$utility"
         if [[ -f "$src" ]]; then
             install -m 755 "$src" "$bin_dir/honey-badger-$utility"
+            hb_rollback_add_file "$bin_dir/honey-badger-$utility"
         else
             log_warning "Utility source missing: $src"
         fi
@@ -128,6 +129,7 @@ ENDINFO
     # The uninstaller is self-contained; ship it so removal works without the checkout.
     if [[ -f "$HONEY_BADGER_ROOT/uninstall.sh" ]]; then
         install -m 644 "$HONEY_BADGER_ROOT/uninstall.sh" "$share_dir/uninstall.sh"
+        hb_rollback_add_file "$share_dir/uninstall.sh"
     fi
 
     # ── Shell completion (loaded automatically by bash-completion) ──

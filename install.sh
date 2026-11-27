@@ -103,6 +103,8 @@ Options
       --non-interactive      Never prompt (requires --type or the env var)
       --check                Run pre-flight checks only, then exit
       --resume               Resume a previous run, skipping completed phases
+      --allow-system-upgrade Allow Debian/Ubuntu to upgrade existing packages
+      --allow-docker-group   Explicitly allow adding the user to the docker group
       --no-banner            Omit the banner
       --ascii                Use ASCII instead of Unicode glyphs
       --no-color             Disable coloured output
@@ -266,6 +268,8 @@ while [[ $# -gt 0 ]]; do
         --non-interactive)  export HONEY_BADGER_NONINTERACTIVE=1; shift ;;
         --check)            CHECK_ONLY=1; shift ;;
         --resume)           export HONEY_BADGER_RESUME=1; shift ;;
+        --allow-system-upgrade) export HONEY_BADGER_SYSTEM_UPGRADE=1; shift ;;
+        --allow-docker-group) export HONEY_BADGER_ALLOW_DOCKER_GROUP=1; shift ;;
         --no-banner)        export HONEY_BADGER_NO_BANNER=1; shift ;;
         --ascii)            export HONEY_BADGER_ASCII=1; shift ;;
         --no-color)         export HONEY_BADGER_NO_COLOR=1; shift ;;

@@ -41,6 +41,7 @@ _HB_VALID_CONFIG_KEYS=(
     HONEY_BADGER_LOG_COUNT HONEY_BADGER_NETWORK_TIMEOUT
     HONEY_BADGER_MIN_DISK_GB
     HONEY_BADGER_NPM_GLOBAL_PATH
+    HONEY_BADGER_SYSTEM_UPGRADE HONEY_BADGER_ALLOW_DOCKER_GROUP
 )
 
 _hb_validate_config() {
@@ -107,9 +108,26 @@ _hb_validate_config() {
 
 if [[ -f "$HONEY_BADGER_ROOT/config/honey-badger-os.conf" ]]; then
     if _hb_validate_config "$HONEY_BADGER_ROOT/config/honey-badger-os.conf"; then
-        # shellcheck source=../config/honey-badger-os.conf
-        # shellcheck disable=SC1091  # resolved dynamically from HONEY_BADGER_ROOT
-        source "$HONEY_BADGER_ROOT/config/honey-badger-os.conf"
+        while IFS= read -r line; do
+            [[ "$line" =~ ^[[:space:]]*# ]] && continue
+            [[ -z "${line//[[:space:]]/}" ]] && continue
+            key="${line%%=*}"
+            key="${key//[[:space:]]/}"
+            value="${line#*=}"
+            value="${value%"${value##*[![:space:]]}"}"
+            if [[ "$value" == \"*\" || "$value" == \'*\' ]]; then
+                value="${value:1:${#value}-2}"
+            fi
+            if [[ "$value" =~ ^\$\{([A-Za-z_][A-Za-z0-9_]*)(:-([^}]*))?\}$ ]]; then
+                env_key="${BASH_REMATCH[1]}"
+                default_value="${BASH_REMATCH[3]:-}"
+                value="${!env_key:-$default_value}"
+            elif [[ "$value" =~ ^\$([A-Za-z_][A-Za-z0-9_]*)$ ]]; then
+                env_key="${BASH_REMATCH[1]}"
+                value="${!env_key:-}"
+            fi
+            printf -v "$key" '%s' "$value"
+        done < "$HONEY_BADGER_ROOT/config/honey-badger-os.conf"
     else
         echo "ERROR: Config file failed validation, using defaults" >&2
     fi
@@ -227,6 +245,10 @@ hb_acquire_lock() {
         log_warning "Cannot open the lock file ($_HB_LOCK_FILE); continuing without it"
         return 0
     fi
+    if ! command -v flock >/dev/null 2>&1; then
+        log_debug "flock is unavailable; continuing without process locking"
+        return 0
+    fi
     if ! flock -n 9; then
         log_error "Another Ratel Forge installation is already running."
         log_error "The lock is released when that run exits; wait for it to finish."
@@ -284,6 +306,7 @@ hb_backup_file() {
         log_debug "Backed up $file -> ${file}.hb-backup"
         hb_json_add_config "backup:${file}.hb-backup"
     fi
+    hb_rollback_add_file "$file"
 }
 
 # ── Checkpoint / resume ─────────────────────────────────────────────────────
@@ -342,12 +365,21 @@ hb_phase_mark_done() {
 hb_phases_init() {
     local type="$1"
     local distro="${HONEY_BADGER_DISTRO:-unknown}"
+    local plan_signature
+    plan_signature="${distro}|${type}|$(hb_effective_components)|${HONEY_BADGER_SKIP_DOCKER:-0}|${HONEY_BADGER_SKIP_PYTHON:-0}|${HONEY_BADGER_SKIP_NODE:-0}|${HONEY_BADGER_SKIP_NANO:-0}|${HONEY_BADGER_SKIP_SHELL:-0}|${HONEY_BADGER_SKIP_GIT:-0}"
+    if command -v sha256sum >/dev/null 2>&1; then
+        plan_signature="$(printf '%s' "$plan_signature" | sha256sum | awk '{print $1}')"
+    else
+        plan_signature="$(printf '%s' "$plan_signature" | cksum | awk '{print $1}')"
+    fi
+    _HB_PLAN_SIGNATURE="$plan_signature"
     hb_dry_run && return 0
 
     if [[ "${HONEY_BADGER_RESUME:-0}" == "1" && -f "$_HB_PHASE_FILE" ]]; then
         if ! grep -Fxq "type:$type" "$_HB_PHASE_FILE" 2>/dev/null ||
-           ! grep -Fxq "distro:$distro" "$_HB_PHASE_FILE" 2>/dev/null; then
-            log_warning "Resume state is for a different distro/type; starting fresh"
+           ! grep -Fxq "distro:$distro" "$_HB_PHASE_FILE" 2>/dev/null ||
+           ! grep -Fxq "plan:$plan_signature" "$_HB_PHASE_FILE" 2>/dev/null; then
+            log_warning "Resume state does not match this distro/type/plan; starting fresh"
             rm -f "$_HB_PHASE_FILE"
         fi
     elif [[ "${HONEY_BADGER_RESUME:-0}" != "1" ]]; then
@@ -359,6 +391,7 @@ hb_phases_init() {
         {
             printf 'type:%s\n' "$type"
             printf 'distro:%s\n' "$distro"
+            printf 'plan:%s\n' "$plan_signature"
         } >"$_HB_PHASE_FILE" 2>/dev/null || true
     fi
 }
@@ -388,6 +421,16 @@ hb_rollback_init() {
 hb_rollback_add_group() {
     [[ "${HONEY_BADGER_DRY_RUN:-0}" == "1" ]] && return 0
     echo "GROUP:$1:$2" >> "$_HB_ROLLBACK_FILE"
+}
+
+hb_rollback_add_file() {
+    [[ "${HONEY_BADGER_DRY_RUN:-0}" == "1" ]] && return 0
+    local file="$1"
+    case "$file" in
+        "$HOME"/*) ;;
+        *) log_warning "Refusing to record rollback file outside the user home: $file"; return 1 ;;
+    esac
+    printf 'FILE:%s\n' "$file" >> "$_HB_ROLLBACK_FILE"
 }
 
 # ── Verified downloads ──────────────────────────────────────────────────────
@@ -806,7 +849,11 @@ setup_docker() {
     fi
 
     if hb_dry_run; then
-        log_info "[DRY-RUN] Would enable Docker and add the user to its group"
+        if [[ "${HONEY_BADGER_ALLOW_DOCKER_GROUP:-0}" == "1" ]]; then
+            log_info "[DRY-RUN] Would enable Docker and add the user to its group (explicitly authorized)"
+        else
+            log_info "[DRY-RUN] Would enable Docker; Docker group membership would require separate authorization"
+        fi
         return 0
     fi
 
@@ -817,17 +864,35 @@ setup_docker() {
 
     # Enable service (systemd)
     if command -v systemctl >/dev/null 2>&1; then
-        hb_sudo systemctl enable docker 2>/dev/null || true
-        hb_sudo systemctl start docker 2>/dev/null || true
+        if ! hb_sudo systemctl enable docker; then
+            hb_json_add_error "Docker service enable failed"
+            log_error "Docker service enable failed"
+            return 1
+        fi
+        if ! hb_sudo systemctl start docker; then
+            hb_json_add_error "Docker service start failed"
+            log_error "Docker service start failed"
+            return 1
+        fi
     fi
 
-    # Add user to docker group WITH explicit warning
+    # Group membership is root-equivalent; require explicit separate authorization.
     if ! id -nG "$USER" 2>/dev/null | tr ' ' '\n' | grep -qx docker; then
-        log_warning "Adding $USER to the 'docker' group grants root-equivalent privileges."
-        log_warning "Only proceed if you trust all software running under this user account."
-        hb_sudo usermod -aG docker "$USER"
-        hb_rollback_add_group docker "$USER"
-        log_success "Docker configured (log out and back in for group changes to take effect)"
+        if [[ "${HONEY_BADGER_ALLOW_DOCKER_GROUP:-0}" != "1" ]]; then
+            if [[ "${HONEY_BADGER_NONINTERACTIVE:-0}" == "1" ]] || [[ "${HONEY_BADGER_ASSUME_YES:-0}" == "1" ]]; then
+                log_warning "Docker is not adding $USER to the docker group; separate authorization was not provided"
+            elif hb_confirm "Add $USER to the docker group? This grants root-equivalent privileges." no; then
+                export HONEY_BADGER_ALLOW_DOCKER_GROUP=1
+            else
+                log_warning "Docker group membership skipped"
+            fi
+        fi
+        if [[ "${HONEY_BADGER_ALLOW_DOCKER_GROUP:-0}" == "1" ]]; then
+            log_warning "Adding $USER to the 'docker' group grants root-equivalent privileges."
+            hb_sudo usermod -aG docker "$USER"
+            hb_rollback_add_group docker "$USER"
+            log_success "Docker group membership granted (log out and back in for the change to take effect)"
+        fi
     else
         log_info "User already in docker group"
     fi
@@ -857,8 +922,16 @@ setup_python_dev() {
         return 0
     fi
 
-    "$python_cmd" -m pip install --user --upgrade pip setuptools wheel 2>/dev/null || true
-    "$python_cmd" -m pip install --user pipx 2>/dev/null || true
+    if ! "$python_cmd" -m pip install --user --disable-pip-version-check --upgrade pip setuptools wheel; then
+        hb_json_add_error "Python base tooling installation failed"
+        log_error "Python base tooling installation failed"
+        return 1
+    fi
+    if ! "$python_cmd" -m pip install --user --disable-pip-version-check pipx; then
+        hb_json_add_error "pipx installation failed"
+        log_error "pipx installation failed"
+        return 1
+    fi
     log_success "Python development environment configured"
 }
 
@@ -881,14 +954,20 @@ setup_node_dev() {
 
     local npm_global="${HONEY_BADGER_NPM_GLOBAL_PATH:-$HOME/.npm-global}"
     mkdir -p "$npm_global"
-    npm config set prefix "$npm_global"
     ensure_bashrc_line "export PATH=\"${npm_global}/bin:\$PATH\""
 
-    npm config set fund false 2>/dev/null || true
-    npm config set audit-level high 2>/dev/null || true
-    npm config set update-notifier false 2>/dev/null || true
-
-    npm install -g typescript ts-node nodemon eslint prettier 2>/dev/null || true
+    local -a npm_tools=(
+        "typescript@5.9.3"
+        "ts-node@10.9.2"
+        "nodemon@3.1.10"
+        "eslint@9.39.1"
+        "prettier@3.6.2"
+    )
+    if ! npm install --global --prefix "$npm_global" --fund=false --audit=true "${npm_tools[@]}"; then
+        hb_json_add_error "Pinned Node.js global tools installation failed"
+        log_error "Pinned Node.js global tools installation failed"
+        return 1
+    fi
     log_success "Node.js development environment configured"
 }
 

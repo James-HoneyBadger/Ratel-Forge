@@ -53,6 +53,9 @@ setup_shell() {
 _hb_write_shell_fragments() {
     local shell_dir="$1"
     mkdir -p "$shell_dir"
+    hb_rollback_add_file "$shell_dir/00-env.sh"
+    hb_rollback_add_file "$shell_dir/10-aliases.sh"
+    hb_rollback_add_file "$shell_dir/20-tools.sh"
 
     cat > "$shell_dir/00-env.sh" << 'ENDENV'
 # Ratel Forge — environment defaults

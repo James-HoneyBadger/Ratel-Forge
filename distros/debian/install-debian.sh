@@ -24,9 +24,14 @@ check_debian_system() {
 update_system() {
     hb_next_step "Updating system packages..."
     hb_sudo apt update
-    hb_sudo apt upgrade -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold
+    if [[ "${HONEY_BADGER_SYSTEM_UPGRADE:-0}" == "1" ]]; then
+        hb_sudo apt upgrade -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold
+        hb_outcome "Would upgrade existing system packages" "System packages upgraded"
+    else
+        log_info "Existing system packages will not be upgraded (use --allow-system-upgrade)"
+        hb_outcome "Would leave existing system packages unchanged" "Existing system packages left unchanged"
+    fi
     hb_sudo apt install -y software-properties-common apt-transport-https ca-certificates gnupg lsb-release
-    hb_outcome "Would update system packages" "System updated successfully"
 }
 
 # ── Repository setup (secured) ──────────────────────────────────────────────
