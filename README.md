@@ -1,3 +1,5 @@
+<p align="center"><img src="hb-classic-banner.svg" alt="Ratel Forge — Linux developer workstation provisioning; Honey Badger Universe" width="960"></p>
+
 <img src="assets/ratel-logo.svg" width="88" alt="Ratel logo">
 
 # 🦡 Ratel Forge
