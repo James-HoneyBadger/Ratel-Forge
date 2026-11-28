@@ -21,7 +21,7 @@ outruns its evidence.
 |--------|------|----------|
 | Debian (12) | Tested (partial) | Full lifecycle of the Bash installer in a disposable `debian:12` container as a non-root user with sudo, for both `minimal` and `developer`: install, verify metadata, second run makes no duplicate changes, environment report is redacted, a user edit survives uninstall, and uninstall removes what it created (`make lifecycle`, `RF_PROFILE=developer make lifecycle`). The `developer` run also verified pip, pipx, node, npm, and the pinned TypeScript install. The Python planning core separately installed packages and proved idempotence (`make integration`). |
 | Fedora (41) | Tested (partial) | Full lifecycle of the Bash installer in a disposable `fedora:41` container for `minimal` and `developer`: install, verify, idempotence, redacted report, edit preservation, uninstall. `RF_LIFECYCLE_IMAGE=fedora:41 make lifecycle`. |
-| Arch | Experimental | Static checks, manifest validation, and dry runs only. |
+| Arch | Experimental | Static checks, manifest validation, and dry runs only. A lifecycle job runs in CI on native x86-64; it has not been recorded locally because the Arch image publishes no arm64 build and emulated `pacman` sync is unreliable. |
 | openSUSE | Experimental | Static checks, manifest validation, and dry runs only. |
 | Void | Experimental | Static checks, manifest validation, and dry runs only. |
 | Gentoo | Experimental | Static checks and dry runs only. Package names are not verified against live trees. |

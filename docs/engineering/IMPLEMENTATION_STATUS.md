@@ -114,6 +114,11 @@ The container cannot run systemd, so Docker service startup is not verified.
 The same lifecycle also passes on `fedora:41` for `minimal` and `developer`
 (`RF_LIFECYCLE_IMAGE=fedora:41 RF_PROFILE=developer make lifecycle`).
 
+Arch has no local evidence: the official image publishes no arm64 build, and an
+emulated x86-64 run could not synchronise `pacman` reliably. An Arch lifecycle
+job runs in CI on native x86-64; until it is observed green, Arch stays
+experimental.
+
 Interrupted-run recovery is verified separately by `make resume`: the install is
 signalled through its process group after the update phase completes, the
 interrupted phase is not recorded as done, and `--resume` skips only the

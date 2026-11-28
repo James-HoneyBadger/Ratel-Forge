@@ -139,6 +139,15 @@ jobs:
       - name: interrupt -> resume -> verify
         run: scripts/resume-check.sh
 
+  arch-lifecycle:
+    name: Arch lifecycle (container, x86-64)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: install -> verify -> idempotence -> uninstall
+        run: RF_LIFECYCLE_IMAGE=archlinux:latest scripts/lifecycle-check.sh
+
   distro-dry-run:
     name: Dry-run (${{ matrix.distro }})
     runs-on: ubuntu-latest

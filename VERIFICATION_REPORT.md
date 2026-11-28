@@ -11,6 +11,7 @@ Current assertion counts for the suites in this repository:
 | Container integration | 5 assertions | Python core: real install + idempotence in a disposable Debian container |
 | Debian lifecycle | 2 profiles | Bash installer: install, idempotence, uninstall, edit preservation |
 | Debian recovery | 3 assertions | Interrupt after a completed phase, resume, verify |
+| Fedora lifecycle | 2 profiles | Same lifecycle on `fedora:41` (minimal and developer) |
 
 Run everything with `make check` (or `make test` for the suites only).
 

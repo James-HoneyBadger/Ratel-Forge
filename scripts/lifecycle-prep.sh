@@ -19,9 +19,14 @@ elif command -v pacman >/dev/null 2>&1; then
     if ! grep -q '^DisableSandbox' /etc/pacman.conf 2>/dev/null; then
         sed -i '/^\[options\]/a DisableSandbox' /etc/pacman.conf
     fi
-    # A stale keyring in a fresh image makes the first sync fail.
+    # A stale keyring, a mirror hiccup, or emulation quirks can make the first
+    # sync fail, so refresh the keyring and retry a few times.
     pacman -Sy --noconfirm archlinux-keyring >/dev/null 2>&1 || true
-    pacman -Sy --noconfirm sudo >/dev/null
+    for attempt in 1 2 3; do
+        pacman -Syy --noconfirm sudo >/dev/null 2>&1 && break
+        sleep 3
+    done
+    command -v sudo >/dev/null 2>&1 || { printf 'could not install sudo\n' >&2; exit 1; }
 else
     printf 'no supported package manager to bootstrap sudo\n' >&2
     exit 1
