@@ -64,7 +64,7 @@ manager, greeter, session, or login behaviour.
 |--------|---------------|-----------------|------|----------|
 | **Debian** | Debian, Ubuntu, Mint, Pop!\_OS, Elementary, Zorin, Kali | `apt` | systemd | Tested on Debian 12 (packages only) |
 | **Arch** | Arch, Manjaro, EndeavourOS, ArcoLinux, Artix | `pacman` | systemd | Experimental |
-| **Fedora** | Fedora, RHEL, CentOS, AlmaLinux, Rocky Linux | `dnf` | systemd | Experimental |
+| **Fedora** | Fedora, RHEL, CentOS, AlmaLinux, Rocky Linux | `dnf` | systemd | Tested on Fedora 41 (`minimal` and `developer`) |
 | **openSUSE** | Tumbleweed, Leap, SLES, GeckoLinux | `zypper` | systemd | Experimental |
 | **Void** | Void Linux (glibc and musl) | `xbps` | runit | Experimental |
 | **Gentoo** | Gentoo, Funtoo | `emerge` | OpenRC / systemd | Experimental |

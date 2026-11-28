@@ -82,4 +82,5 @@ printf 'y\n' | ./uninstall.sh > /tmp/uninstall.log 2>&1 || {
 grep -q 'my own tmux tweak' "$HOME/.config/tmux/tmux.conf" \
     || fail "uninstall discarded a user edit"
 
-echo "PASS: Debian lifecycle ($profile: install, verify, idempotence, uninstall)"
+family="$(. /etc/os-release 2>/dev/null; printf '%s' "${ID:-linux}")"
+echo "PASS: $family lifecycle ($profile: install, verify, idempotence, uninstall)"

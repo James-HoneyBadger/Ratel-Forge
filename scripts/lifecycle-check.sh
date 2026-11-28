@@ -21,8 +21,14 @@ if ! docker info >/dev/null 2>&1; then
     exit 0
 fi
 
-printf 'Running the Debian lifecycle (%s) in %s\n' "$profile" "$image"
+printf 'Running the installer lifecycle (%s) in %s\n' "$profile" "$image"
+platform_args=()
+if [[ -n "${RF_DOCKER_PLATFORM:-}" ]]; then
+    platform_args=(--platform "$RF_DOCKER_PLATFORM")
+fi
+
 docker run --rm \
+    "${platform_args[@]}" \
     -e "RF_PROFILE=$profile" \
     -v "$PWD":/forge:ro \
     -w /forge \

@@ -30,6 +30,10 @@ integration:
 lifecycle:
     scripts/lifecycle-check.sh
 
+# Interrupt an install, then recover with --resume
+resume:
+    scripts/resume-check.sh
+
 # Run the shell suites and the Python unit tests
 test: py-test
     bash verify_scripts.sh

@@ -5,9 +5,27 @@
 set -euo pipefail
 
 profile="${RF_PROFILE:-minimal}"
+checks="${RF_CHECKS:-scripts/lifecycle-checks.sh}"
 
-apt-get update -qq
-apt-get install -y -qq --no-install-recommends sudo ca-certificates >/dev/null
+# Bootstrap the one thing the container needs and the installer does not add:
+# sudo itself. Everything else is the installer's job.
+if command -v apt-get >/dev/null 2>&1; then
+    apt-get update -qq
+    apt-get install -y -qq --no-install-recommends sudo ca-certificates >/dev/null
+elif command -v dnf >/dev/null 2>&1; then
+    dnf install -y -q sudo >/dev/null
+elif command -v pacman >/dev/null 2>&1; then
+    # Under an emulated architecture pacman's seccomp sandbox cannot start.
+    if ! grep -q '^DisableSandbox' /etc/pacman.conf 2>/dev/null; then
+        sed -i '/^\[options\]/a DisableSandbox' /etc/pacman.conf
+    fi
+    # A stale keyring in a fresh image makes the first sync fail.
+    pacman -Sy --noconfirm archlinux-keyring >/dev/null 2>&1 || true
+    pacman -Sy --noconfirm sudo >/dev/null
+else
+    printf 'no supported package manager to bootstrap sudo\n' >&2
+    exit 1
+fi
 
 if ! id tester >/dev/null 2>&1; then
     useradd -m -s /bin/bash tester
@@ -15,4 +33,6 @@ if ! id tester >/dev/null 2>&1; then
     chmod 0440 /etc/sudoers.d/tester
 fi
 
-exec su - tester -c "cd /forge && bash scripts/lifecycle-checks.sh '$profile'"
+# `su` is missing from some minimal images (Fedora 41); sudo -u is available on
+# every family the installer supports, and -H gives the user their own HOME.
+exec sudo -u tester -H bash -c "cd /forge && exec bash $checks '$profile'"

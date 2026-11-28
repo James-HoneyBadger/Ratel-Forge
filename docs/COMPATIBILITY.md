@@ -20,8 +20,8 @@ outruns its evidence.
 | Family | Tier | Evidence |
 |--------|------|----------|
 | Debian (12) | Tested (partial) | Full lifecycle of the Bash installer in a disposable `debian:12` container as a non-root user with sudo, for both `minimal` and `developer`: install, verify metadata, second run makes no duplicate changes, environment report is redacted, a user edit survives uninstall, and uninstall removes what it created (`make lifecycle`, `RF_PROFILE=developer make lifecycle`). The `developer` run also verified pip, pipx, node, npm, and the pinned TypeScript install. The Python planning core separately installed packages and proved idempotence (`make integration`). |
+| Fedora (41) | Tested (partial) | Full lifecycle of the Bash installer in a disposable `fedora:41` container for `minimal` and `developer`: install, verify, idempotence, redacted report, edit preservation, uninstall. `RF_LIFECYCLE_IMAGE=fedora:41 make lifecycle`. |
 | Arch | Experimental | Static checks, manifest validation, and dry runs only. |
-| Fedora | Experimental | Static checks, manifest validation, and dry runs only. |
 | openSUSE | Experimental | Static checks, manifest validation, and dry runs only. |
 | Void | Experimental | Static checks, manifest validation, and dry runs only. |
 | Gentoo | Experimental | Static checks and dry runs only. Package names are not verified against live trees. |
@@ -53,6 +53,14 @@ The first real Debian runs found and fixed four defects that no dry run exposed:
    a service that will not start is recorded as a partial failure instead of
    destroying the run.
 
+## Interrupted-run recovery
+
+Recorded on 2026-11-27 in `debian:12` (`make resume`): an install is interrupted
+mid-package-phase through its whole process group after the update phase has
+completed. The interrupted package phase is *not* marked done; `--resume` skips
+the recorded phase, finishes the interrupted one, and the final environment is
+verified complete.
+
 ## Promotion criteria
 
 A family moves from Experimental to Tested when:
@@ -65,6 +73,18 @@ A family moves from Experimental to Tested when:
 
 Moving to Certified additionally requires an interrupted-run recovery test and
 a recorded uninstall on a second machine.
+
+## Running the lifecycle on another family
+
+```bash
+RF_LIFECYCLE_IMAGE=fedora:41 make lifecycle
+RF_PROFILE=developer RF_LIFECYCLE_IMAGE=fedora:41 make lifecycle
+RF_DOCKER_PLATFORM=linux/amd64 RF_LIFECYCLE_IMAGE=archlinux:latest make lifecycle
+```
+
+`RF_DOCKER_PLATFORM` selects an emulated architecture for images that publish
+only one (Arch publishes x86-64 only). Emulated runs are slow and prove less
+about native behaviour, so record the platform with the result.
 
 ## Recording new evidence
 

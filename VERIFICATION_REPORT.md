@@ -10,6 +10,7 @@ Current assertion counts for the suites in this repository:
 | Python unit tests | 37 | Planning core: catalog, profiles, inventory, planner, executor, CLI |
 | Container integration | 5 assertions | Python core: real install + idempotence in a disposable Debian container |
 | Debian lifecycle | 2 profiles | Bash installer: install, idempotence, uninstall, edit preservation |
+| Debian recovery | 3 assertions | Interrupt after a completed phase, resume, verify |
 
 Run everything with `make check` (or `make test` for the suites only).
 

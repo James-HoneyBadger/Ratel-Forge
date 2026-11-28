@@ -111,6 +111,14 @@ install. Regression tests for each live in `verify_advanced.sh`.
 Reproduce with `make lifecycle` and `RF_PROFILE=developer make lifecycle`.
 The container cannot run systemd, so Docker service startup is not verified.
 
+The same lifecycle also passes on `fedora:41` for `minimal` and `developer`
+(`RF_LIFECYCLE_IMAGE=fedora:41 RF_PROFILE=developer make lifecycle`).
+
+Interrupted-run recovery is verified separately by `make resume`: the install is
+signalled through its process group after the update phase completes, the
+interrupted phase is not recorded as done, and `--resume` skips only the
+completed phase and finishes the environment.
+
 ## Real execution evidence
 
 Recorded on 2026-11-27 in a disposable container

@@ -130,6 +130,15 @@ jobs:
       - name: install -> verify -> idempotence -> uninstall
         run: scripts/lifecycle-check.sh
 
+  debian-resume:
+    name: Debian interrupted-run recovery (container)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: interrupt -> resume -> verify
+        run: scripts/resume-check.sh
+
   distro-dry-run:
     name: Dry-run (${{ matrix.distro }})
     runs-on: ubuntu-latest
