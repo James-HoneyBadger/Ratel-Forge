@@ -99,7 +99,7 @@ code appears again.
 ## Quick start
 
 ```bash
-git clone https://github.com/James-HoneyBadger/Ratel-Forge.git
+git clone https://github.com/James-HoneyBadger/RatelForge.git
 cd Ratel-Forge
 ./install.sh
 ```
