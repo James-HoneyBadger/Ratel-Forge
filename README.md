@@ -4,6 +4,8 @@
 
 # 🦡 Ratel Forge
 
+*Honey Badger Universe LLC*
+
 **Fearless Linux provisioning — one command, seven distribution families, a developer's toolkit.**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
