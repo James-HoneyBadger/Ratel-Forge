@@ -16,8 +16,8 @@ option, utility, and troubleshooting step lives in the
 ## Install
 
 ```bash
-git clone https://github.com/James-HoneyBadger/Ratel-Forge.git
-cd Ratel-Forge
+git clone https://github.com/James-HoneyBadger/RatelForge.git
+cd RatelForge
 ./install.sh
 ```
 
@@ -87,4 +87,4 @@ consequential changes. See [README](README.md#planning-core-python).
 2. `honey-badger-report` — a redacted environment report you can attach to an
    issue.
 3. [Troubleshooting](docs/USER_MANUAL.md#15-troubleshooting) in the manual.
-4. Open an issue: <https://github.com/James-HoneyBadger/Ratel-Forge/issues>
+4. Open an issue: <https://github.com/James-HoneyBadger/RatelForge/issues>

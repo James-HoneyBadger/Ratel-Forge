@@ -65,8 +65,8 @@ known release files. Derivatives usually work without an explicit entry.
 ### 3.1 Get the code
 
 ```bash
-git clone https://github.com/James-HoneyBadger/Ratel-Forge.git
-cd Ratel-Forge
+git clone https://github.com/James-HoneyBadger/RatelForge.git
+cd RatelForge
 ```
 
 ### 3.2 Check the environment first

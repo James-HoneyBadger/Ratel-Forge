@@ -6,8 +6,8 @@ most common changes: adding a distribution and adding a CLI option.
 ## Quick start
 
 ```bash
-git clone https://github.com/James-HoneyBadger/Ratel-Forge.git
-cd Ratel-Forge
+git clone https://github.com/James-HoneyBadger/RatelForge.git
+cd RatelForge
 
 bash verify_scripts.sh      # static checks
 bash verify_advanced.sh     # security & robustness

@@ -152,7 +152,7 @@ Examples
   ./install.sh --check                      Check the environment only
   ./install.sh --skip-docker --skip-node    Without Docker and Node.js
 
-Documentation  https://github.com/James-HoneyBadger/Ratel-Forge
+Documentation  https://github.com/James-HoneyBadger/RatelForge
 ENDHELP
     exit 0
 }
@@ -758,7 +758,7 @@ main() {
         printf '    • Void       Void Linux\n'
         printf '    • Slackware  Slackware, Salix\n\n'
         log_info "Think this distribution should be supported? Open an issue:"
-        log_info "https://github.com/James-HoneyBadger/Ratel-Forge/issues"
+        log_info "https://github.com/James-HoneyBadger/RatelForge/issues"
         exit 1
     fi
 

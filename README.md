@@ -108,7 +108,7 @@ code appears again.
 
 ```bash
 git clone https://github.com/James-HoneyBadger/RatelForge.git
-cd Ratel-Forge
+cd RatelForge
 ./install.sh
 ```
 
