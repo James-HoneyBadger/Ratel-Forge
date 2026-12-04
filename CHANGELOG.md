@@ -46,6 +46,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Several required actions were silently ignored** (`Development Tools`,
   `devel_basis`, Gentoo world update, Slackware upgrades/disk sets, service
   enablement, repository-registry writes). They now warn and record an error.
+- **openSUSE claimed success when no package was available.** When a partial
+  repository refresh left every package unresolvable, the provisioner logged
+  "All ... already installed" and reported a completed install. Unavailable
+  packages are now counted and recorded as an error.
 
 ### Added
 - `ratelforge verify --profile <id>`: read-only `satisfied` / `missing` /

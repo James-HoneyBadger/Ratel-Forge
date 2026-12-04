@@ -36,7 +36,7 @@ GitHub release. No tag or publication has been made by this pass.
 |------|--------|----------|
 | ShellCheck and syntax | PASS | `make lint` exit 0, ShellCheck 0.11.0 with no findings |
 | Structural suite | PASS | `verify_scripts.sh` 175/175 |
-| Advanced/security suite | PASS | Remote CI Test Suite green (gpg included); 66/66 on macOS (2 gpg checks skipped) |
+| Advanced/security suite | PASS | Remote CI Test Suite green (gpg included); 67/67 on macOS (2 gpg checks skipped) |
 | Smoke suite | PASS | `test_final.sh` 104/104 |
 | Python unit tests | PASS | 56/56 on Python 3.9.2, 3.13.6, and 3.15.0; 56/56 remotely on 3.9 and 3.13 |
 | Python real execution | PASS | `make integration` in `python:3.12-slim-bookworm`, including `verify` and idempotence |
@@ -111,7 +111,10 @@ Tests and CI: `verify_advanced.sh`, `test_final.sh`,
 CI follow-up in `3bfc4ab`: `.github/workflows/ci.yml` (pin the Python job to
 `ubuntu-24.04`), `ratelforge/inventory.py` and `tests/python/test_inventory.py`
 (host probing only for `/etc/os-release`), `lib/common.sh` and
-`verify_advanced.sh` (deterministic systemd guard test).
+`verify_advanced.sh` (deterministic systemd guard test). A transient openSUSE
+lifecycle failure then exposed a dishonest success path in
+`distros/opensuse/install-opensuse.sh`, fixed with a behavioural test in
+`verify_advanced.sh`.
 
 Documentation: `README.md`, `CHANGELOG.md`, `VERIFICATION_REPORT.md`,
 `docs/{COMPATIBILITY,TECHNICAL_REFERENCE,USER_MANUAL,INSTRUCTIONS}.md`,

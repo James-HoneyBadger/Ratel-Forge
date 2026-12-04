@@ -5,7 +5,7 @@ Initial evidence Dec 3: 37 Python tests, 175 structural and 60 advanced tests pa
 
 The counts above are the initial baseline and are superseded. On the current
 working tree: `make check` exits 0; `verify_scripts.sh` 175/175,
-`verify_advanced.sh` 66/66 on macOS (remote CI reaches the gpg checks and is
+`verify_advanced.sh` 67/67 on macOS (remote CI reaches the gpg checks and is
 green), `test_final.sh` 104/104, and Python unit tests 56/56 on 3.9, 3.13, and
 3.15. Remote CI passed 22/22 jobs on `3bfc4ab` (run 47385099389).
 Container lifecycles passed for Debian `minimal`/`developer`/`apps`/`full`,

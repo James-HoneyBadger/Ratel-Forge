@@ -50,12 +50,14 @@ install_zypper_packages() {
     fi
     hb_next_step "Installing $package_type packages..."
     local -a available_packages=()
+    local -a unavailable_packages=()
     for package in "${packages_ref[@]}"; do
         if rpm -q "$package" >/dev/null 2>&1; then
             log_info "$package already installed"
         elif zypper --non-interactive info "$package" >/dev/null 2>&1; then
             available_packages+=("$package")
         else
+            unavailable_packages+=("$package")
             log_warning "$package not available in repositories"
         fi
     done
@@ -67,6 +69,11 @@ install_zypper_packages() {
             log_warning "Some $package_type packages failed to install"
             hb_json_add_error "Some $package_type packages failed"
         fi
+    elif [[ ${#unavailable_packages[@]} -gt 0 ]]; then
+        # A partial repository failure leaves every package unresolvable; that is
+        # not the same as everything already being present.
+        log_warning "No $package_type packages were available in the repositories"
+        hb_json_add_error "No $package_type packages were available: ${unavailable_packages[*]}"
     else
         log_info "All $package_type packages already installed"
     fi

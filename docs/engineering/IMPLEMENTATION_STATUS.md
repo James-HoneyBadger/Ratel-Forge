@@ -49,7 +49,7 @@ Completed in this pass:
 
 - Bash syntax validation passed.
 - `verify_scripts.sh`: 175/175 passed.
-- `verify_advanced.sh`: 66/66 on macOS (2 gpg tests skipped); green in remote CI with gnupg.
+- `verify_advanced.sh`: 67/67 on macOS (2 gpg tests skipped); green in remote CI with gnupg.
 - `test_final.sh`: 104/104 passed on macOS with a synthetic inventory for distribution detection.
 - Python unit tests: 56/56 passed on Python 3.9, 3.13, and 3.15.
 - `make lint`: syntax, ShellCheck (no findings), desktop-layer guard, and Python

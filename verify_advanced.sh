@@ -733,6 +733,29 @@ test_provisioning_resilience() {
         log_fail "Service management still assumes a running systemd"
     fi
 
+    log_test "A package group with nothing available is reported as an error"
+    local zypper_errors
+    zypper_errors="$(
+        source lib/common.sh
+        log_info() { :; }
+        log_warning() { :; }
+        hb_next_step() { :; }
+        hb_outcome() { :; }
+        hb_component_allowed() { return 0; }
+        rpm() { return 1; }
+        zypper() { return 1; }
+        eval "$(awk '/^install_zypper_packages\(\)/,/^}/' distros/opensuse/install-opensuse.sh)"
+        _HB_JSON_ERRORS=()
+        packages=(git curl)
+        install_zypper_packages packages "base"
+        printf '%s' "${_HB_JSON_ERRORS[*]:-}"
+    )"
+    if [[ "$zypper_errors" == *"No base packages"* ]]; then
+        log_pass "Unavailable packages are recorded instead of claimed installed"
+    else
+        log_fail "A package group with nothing available still reports success"
+    fi
+
     log_test "A Docker service failure is reported, not fatal"
     local docker_body
     docker_body="$(awk '/^setup_docker\(\)/,/^}/' lib/common.sh)"
