@@ -49,9 +49,9 @@ Completed in this pass:
 
 - Bash syntax validation passed.
 - `verify_scripts.sh`: 175/175 passed.
-- `verify_advanced.sh`: 65/65 on macOS (2 gpg tests skipped); 67/67 in a disposable Debian 12 container with gnupg.
+- `verify_advanced.sh`: 66/66 on macOS (2 gpg tests skipped); green in remote CI with gnupg.
 - `test_final.sh`: 104/104 passed on macOS with a synthetic inventory for distribution detection.
-- Python unit tests: 55/55 passed on Python 3.9, 3.13, and 3.15.
+- Python unit tests: 56/56 passed on Python 3.9, 3.13, and 3.15.
 - `make lint`: syntax, ShellCheck (no findings), desktop-layer guard, and Python
   syntax all passed on macOS with ShellCheck 0.11.0.
 - Dry runs completed on macOS for all seven provisioners, both `minimal` and `full` (14 runs). This validates control flow only, not real Linux provisioning.
