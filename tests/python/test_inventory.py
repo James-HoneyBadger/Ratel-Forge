@@ -72,6 +72,19 @@ class CollectTests(unittest.TestCase):
         self.assertTrue(inventory.is_installed("git"))
         self.assertFalse(inventory.is_installed("nodejs"))
 
+    def test_missing_synthetic_os_release_does_not_report_the_host(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            inventory = collect(
+                Path(tmp) / "absent",
+                runner=lambda argv: (1, ""),
+                architecture="x86_64",
+                which=lambda command: "/usr/bin/apt-get" if command == "apt-get" else None,
+                path_exists=lambda path: path == "/etc/debian_version",
+            )
+
+        self.assertIsNone(inventory.family)
+        self.assertIsNone(inventory.package_manager)
+
     def test_debian_inventory_ignores_residual_entries_and_strips_arch(self) -> None:
         def runner(argv):
             return 0, (

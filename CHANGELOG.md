@@ -37,6 +37,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   execute against a host it did not describe. Real apply now requires the live
   `/etc/os-release`, a supported family, a detected package manager, and a
   readable inventory.
+- **A missing `--os-release` file made `inspect` describe the host instead.**
+  Fallback package-manager and release-file probes now apply only when reading
+  the host's own `/etc/os-release`, so a synthetic path that does not exist
+  reports an unknown family.
 - **OpenSUSE added Packman without authorization** and silently ignored refresh
   failures. It now requires `--allow-third-party-repos` and reports failures.
 - **Several required actions were silently ignored** (`Development Tools`,

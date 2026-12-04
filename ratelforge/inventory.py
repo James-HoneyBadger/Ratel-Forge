@@ -79,8 +79,15 @@ def detect_family(
     *,
     which: Callable[[str], str | None] = shutil.which,
     path_exists: Callable[[str], bool] = os.path.exists,
+    probe_host: bool = True,
 ) -> str | None:
-    """Map an os-release mapping to a supported family, or ``None``."""
+    """Map an os-release mapping to a supported family, or ``None``.
+
+    ``probe_host`` allows the fallback probes (package managers and release
+    files) that describe the running machine. Callers describing a synthetic
+    os-release disable it so an unreadable file never silently reports the
+    host's family.
+    """
 
     distro = os_release.get("ID", "").strip().lower()
     if distro in _FAMILY_BY_ID:
@@ -94,6 +101,9 @@ def detect_family(
             return _FAMILY_BY_ID[token]
         if token.startswith("opensuse") or token == "suse":
             return "opensuse"
+
+    if not probe_host:
+        return None
 
     for command, family in _PACKAGE_MANAGERS:
         if which(command):
@@ -242,7 +252,12 @@ def collect(
     except OSError:
         values = {}
 
-    family = detect_family(values, which=which, path_exists=path_exists)
+    family = detect_family(
+        values,
+        which=which,
+        path_exists=path_exists,
+        probe_host=str(path) == "/etc/os-release",
+    )
     command = next((name for name, fam in _PACKAGE_MANAGERS if fam == family and which(name)), None)
     installed, inventory_ok, inventory_reason = read_installed(family, runner)
 

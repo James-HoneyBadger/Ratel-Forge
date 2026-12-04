@@ -713,10 +713,18 @@ test_provisioning_resilience() {
 
     log_test "systemd is only used when it is actually running"
     if ( source lib/common.sh
+         HB_SYSTEMD_RUNTIME_DIR="${TMPDIR:-/tmp}/rf-absent-systemd-runtime"
          ! hb_systemd_running ) >/dev/null 2>&1; then
-        log_pass "A host without /run/systemd/system is detected"
+        log_pass "A host without a systemd runtime directory is detected"
     else
         log_fail "systemd was reported as running without its runtime directory"
+    fi
+    if ( source lib/common.sh
+         HB_SYSTEMD_RUNTIME_DIR="$PWD"
+         hb_systemd_running ) >/dev/null 2>&1; then
+        log_pass "A present systemd runtime directory is detected"
+    else
+        log_fail "A running systemd runtime directory was not detected"
     fi
     if grep -q 'hb_systemd_running' lib/common.sh \
         && grep -q 'systemd is not running here' lib/common.sh; then

@@ -624,7 +624,7 @@ hb_check_network() {
 # systemctl exists in containers and chroots where systemd is not PID 1; the
 # runtime directory is the reliable signal that the bus is actually usable.
 hb_systemd_running() {
-    [[ -d /run/systemd/system ]]
+    [[ -d "${HB_SYSTEMD_RUNTIME_DIR:-/run/systemd/system}" ]]
 }
 
 hb_enable_service() {
