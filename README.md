@@ -1,8 +1,10 @@
-<p align="center"><img src="hb-classic-banner.svg" alt="Ratel Forge — Linux developer workstation provisioning; Honey Badger Universe" width="960"></p>
+<p align="center"><img src="hb-classic-banner.svg" alt="Ratel Forge — Linux developer workstation provisioning; Honey Badger Universe LLC" width="960"></p>
 
 <img src="assets/ratel-logo.svg" width="88" alt="Ratel logo">
 
 # 🦡 Ratel Forge
+
+*Honey Badger Universe LLC*
 
 **Fearless Linux provisioning — one command, seven distribution families, a developer's toolkit.**
 
@@ -105,7 +107,7 @@ code appears again.
 ## Quick start
 
 ```bash
-git clone https://github.com/James-HoneyBadger/Ratel-Forge.git
+git clone https://github.com/James-HoneyBadger/RatelForge.git
 cd Ratel-Forge
 ./install.sh
 ```
