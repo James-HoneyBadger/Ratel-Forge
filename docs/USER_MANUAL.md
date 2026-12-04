@@ -526,7 +526,7 @@ the issue.
 **What is the `ratelforge` Python package?** An experimental planning core that
 can inspect, plan, verify, and (with explicit approval) apply package work. It
 is not wired into `install.sh` and is not the supported provisioning path. See
-[Planning core](../README.md#planning-core-python).
+[Planning core](../README.md#planning-core).
 
 **Why does Fedora warn that `wget` is unavailable?** Fedora 41 no longer
 publishes a package named `wget`; the command is provided by `wget2-wget`. The

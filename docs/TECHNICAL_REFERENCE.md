@@ -21,7 +21,8 @@ formats, state files, invariants, and extension points. For usage, see the
 11. [Security model](#11-security-model)
 12. [Extension points](#12-extension-points)
 13. [Testing and CI](#13-testing-and-ci)
-14. [Compatibility and limitations](#14-compatibility-and-limitations)
+14. [Python planning core](#14-python-planning-core)
+15. [Compatibility and limitations](#15-compatibility-and-limitations)
 
 ---
 

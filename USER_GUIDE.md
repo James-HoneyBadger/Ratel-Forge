@@ -70,7 +70,7 @@ python3 -m ratelforge apply --profile core    # dry run (default)
 ```
 
 The core plans before it acts and requires explicit authorization for
-consequential changes. See [README](README.md#planning-core-python).
+consequential changes. See [README](README.md#planning-core).
 
 ## Logs and recovery
 
