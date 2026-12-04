@@ -121,9 +121,32 @@ jobs:
       - name: Vertical slice in a disposable Debian container
         run: scripts/integration-check.sh
 
-  debian-lifecycle:
-    name: Debian lifecycle (container)
+  lifecycle:
+    name: Lifecycle (${{ matrix.image }}, ${{ matrix.profile }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: debian:12
+            profile: minimal
+          - image: debian:12
+            profile: developer
+          - image: ubuntu:24.04
+            profile: minimal
+          - image: ubuntu:24.04
+            profile: developer
+          - image: fedora:41
+            profile: minimal
+          - image: fedora:41
+            profile: developer
+          - image: opensuse/tumbleweed:latest
+            profile: minimal
+          - image: ghcr.io/void-linux/void-glibc:latest
+            profile: minimal
+    env:
+      RF_LIFECYCLE_IMAGE: ${{ matrix.image }}
+      RF_PROFILE: ${{ matrix.profile }}
     steps:
       - uses: actions/checkout@v4
 
@@ -223,7 +246,7 @@ jobs:
             output=$(timeout 600 bash "distros/${{ matrix.distro }}/install-${{ matrix.distro }}.sh" 2>&1) || true
             printf '%s\n' "$output"
             echo "::endgroup::"
-            if ! grep -q "installation complete" <<<"$output"; then
+            if ! grep -q "dry run complete" <<<"$output"; then
               echo "✗ $type dry-run did not complete"
               exit 1
             fi

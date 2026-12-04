@@ -22,6 +22,7 @@ show_banner() {
 # ── System check ─────────────────────────────────────────────────────────────
 check_void_system() {
     if [[ -f /etc/os-release ]]; then
+        # shellcheck source=/dev/null
         source /etc/os-release
         log_info "Detected: ${PRETTY_NAME:-Void Linux}"
     fi
@@ -166,4 +167,6 @@ main() {
     show_post_install
 }
 
-main "$@"
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+    main "$@"
+fi

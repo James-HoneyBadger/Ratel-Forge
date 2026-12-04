@@ -69,6 +69,55 @@ class CliTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("dry run", out)
 
+    def test_apply_yes_refuses_a_synthetic_os_release(self) -> None:
+        code, _, err = run_cli(
+            ["apply", "--profile", "core", "--yes", "--os-release", str(self.os_release)]
+        )
+        self.assertEqual(code, 2)
+        self.assertIn("synthetic os-release", err)
+
+    def test_unknown_authorization_is_a_usage_error(self) -> None:
+        code, _, err = run_cli(
+            [
+                "plan",
+                "--profile",
+                "core",
+                "--allow-authorization",
+                "no.such.capability",
+                "--os-release",
+                str(self.os_release),
+            ]
+        )
+        self.assertEqual(code, 2)
+        self.assertIn("unknown authorization", err)
+
+    def test_verify_reports_each_capability_read_only(self) -> None:
+        code, out, _ = run_cli(
+            ["verify", "--profile", "core", "--json", "--os-release", str(self.os_release)]
+        )
+        self.assertEqual(code, 1)
+        payload = json.loads(out)
+        self.assertEqual(
+            {result["capability"] for result in payload},
+            {"core.shell", "core.search"},
+        )
+        self.assertTrue(
+            all(
+                result["status"] in {"satisfied", "missing", "unverifiable"}
+                for result in payload
+            )
+        )
+
+    def test_verify_requires_a_profile(self) -> None:
+        with self.assertRaises(SystemExit) as raised:
+            run_cli(["verify", "--os-release", str(self.os_release)])
+        self.assertEqual(raised.exception.code, 2)
+
+    def test_inspect_reports_inventory_status(self) -> None:
+        code, out, _ = run_cli(["inspect", "--json", "--os-release", str(self.os_release)])
+        self.assertEqual(code, 0)
+        self.assertIn("inventory_ok", json.loads(out))
+
 
 if __name__ == "__main__":
     unittest.main()

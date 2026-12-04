@@ -180,7 +180,7 @@ Generated metadata:
 `~/.local/share/honey-badger/install-info`
 
 ```bash
-HONEY_BADGER_VERSION="3.0.2"
+HONEY_BADGER_VERSION="3.0.3"
 HONEY_BADGER_CODENAME="Fearless"
 HONEY_BADGER_INSTALL_TYPE="developer"
 HONEY_BADGER_COMPONENTS="base,dev"
@@ -306,7 +306,7 @@ Written by `hb_json_write`:
 
 ```json
 {
-  "honey_badger_version": "3.0.2",
+  "honey_badger_version": "3.0.3",
   "distro": "arch",
   "install_type": "full",
   "components": "base,dev,apps",
@@ -388,30 +388,44 @@ containers.
 
 ## 14. Python planning core
 
-`ratelforge/` is a dependency-free Python package (3.9+) that plans work
-without performing it. It is intentionally separate from the Bash
-provisioners; the shell installer remains the supported provisioning path.
+`ratelforge/` is a dependency-free Python package (3.9+, version `0.1.0`) that
+plans work without performing it. It is intentionally separate from the Bash
+provisioners (release line `3.0.3`); the two version numbers describe different
+artifacts and are not meant to be unified while the Python core is
+experimental. The shell installer remains the supported provisioning path.
 
 | Module | Responsibility |
 |--------|----------------|
 | `models.py` | Frozen dataclasses for inventory, capabilities, profiles, actions, plans, and operation records; content-derived `plan_id` |
 | `catalog.py` | Loads `ratelforge/data/capabilities.json` and rejects unknown families, duplicate ids, and empty package lists |
 | `profiles.py` | Loads `ratelforge/data/profiles/*.json`, resolves dependencies, and detects cycles |
-| `inventory.py` | Parses os-release without executing it and reads installed packages (dpkg, rpm, pacman, xbps) |
+| `inventory.py` | Parses os-release without executing it and reads installed packages (dpkg, rpm, pacman, xbps); distinguishes a failed read from an empty machine |
 | `adapters/` | Per-family install command construction; Debian also probes `apt-cache` |
-| `planner.py` | Resolves profiles to actions, separating `install`, `satisfied`, and `unavailable` |
+| `planner.py` | Resolves profiles to actions, separating `install`, `satisfied`, `planned` (covered by an earlier action), and `unavailable` |
 | `executor.py` | Dry-run-first execution that refuses unauthorized consequential actions |
-| `cli.py` | `inspect`, `plan`, and `apply` subcommands with `--json` output |
+| `verify.py` | Read-only `satisfied` / `missing` / `unverifiable` result per capability |
+| `cli.py` | `inspect`, `plan`, `verify`, and `apply` subcommands with `--json` output |
 
 Guarantees the tests enforce:
 
 - A plan's identity depends only on content, not timestamps or host paths.
-- Packages are never planned twice across composed profiles.
+- Packages are never planned twice across composed profiles. A capability whose
+  packages are already covered by an earlier action is `planned`, never
+  `satisfied`.
 - A capability with no mapping for the detected family is `unavailable`, not
   silently installed.
+- An unauthorized consequential capability does not trigger a metadata sync or
+  any other privileged action.
+- A failed package inventory is reported as unavailable evidence; it is never
+  treated as an empty machine, and `apply --yes` refuses to run on it.
+- Debian residual (`rc`/`iU`) dpkg entries are not reported as installed, and
+  architecture-qualified names are visible under their bare name.
 - Unknown package availability is reported as an advisory rather than assumed.
 - Dry runs never invoke the command runner.
-- A non-zero exit stops execution and is reported as `failed`.
+- A non-zero exit stops execution and is reported as `failed`; blocked,
+  unavailable, and unauthorized work makes the report non-`ok`.
+- `apply --yes` only accepts the running system's `/etc/os-release`; a synthetic
+  inventory is read-only planning input.
 
 Run the tests with `make py-test`. `--os-release` lets macOS developers plan
 against synthetic Debian/Fedora inventories; it does not verify real Linux
@@ -428,8 +442,9 @@ repository mounted read-only. The container asserts, in order:
    reports availability as *unverified* rather than as "nothing exists"
    (a fresh container has no package indexes).
 3. `apply --yes` installs for real and reports `executed` for each action.
-4. The binaries are present afterwards (`rg`, `fdfind`, `batcat` on Debian).
-5. A second `apply` reports `satisfied`, executes nothing, and does not refresh
+4. `verify --profile core` reports every capability `satisfied` and exits zero.
+5. The binaries are present afterwards (`rg`, `fdfind`, `batcat` on Debian).
+6. A second `apply` reports `satisfied`, executes nothing, and does not refresh
    metadata.
 
 That last step is the idempotence guarantee: an unchanged plan performs no work.
@@ -444,9 +459,12 @@ The host is never modified, and the image may be overridden with
 - Linux provisioning still assumes GNU coreutils; the macOS-aided paths
   (report, doctor, dry runs) avoid GNU-only flags.
 - The Python core plans for all seven families but only Debian probes real
-  package availability; other families report availability as unknown.
-- Only the Debian provisioner adds third-party repositories, so only it writes
-  registry records.
+  package availability; other families report availability as unknown. Gentoo
+  and Slackware package inventory is explicitly unimplemented rather than
+  reported as empty.
+- The Debian provisioner adds apt repositories; the openSUSE provisioner adds
+  Packman only with `--allow-third-party-repos`. Other families use their
+  distribution repositories and documented AUR/Snap/Flatpak sources.
 
 ### Rollback is deliberately partial
 
@@ -458,11 +476,13 @@ resources and prints what it skipped. No code path claims full system rollback.
 
 ### Third-party repository rule
 
-A repository may only be removed or rewritten when either the registry records
-it with `owner=ratelforge`, or the file's content is exactly what the installer
-writes (vendor URL **and** our keyring path). A familiar filename is never
-sufficient. Keyrings are scoped with `signed-by` under `/etc/apt/keyrings/` and
-removed only when no remaining source references them.
+A repository may only be removed or rewritten when the registry records it with
+`owner=ratelforge` **and** the file's current content still matches the recorded
+vendor URL and keyring. Uninstall resolves each registry path, rejects symlinks
+and `..` traversal outside `/etc/apt/sources.list.d`, and re-checks ownership
+before deleting anything. A familiar filename is never sufficient. Keyrings are
+scoped with `signed-by` under `/etc/apt/keyrings/` and removed only when no
+remaining source references them.
 - `~/.config/tmux/tmux.conf` is read by tmux 3.1+; older tmux uses
   `~/.tmux.conf`, which is never overwritten.
 - Debian/Ubuntu expose `fd` as `fdfind` and `bat` as `batcat`.

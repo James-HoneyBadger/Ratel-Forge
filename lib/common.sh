@@ -18,6 +18,11 @@ set -euo pipefail
 [[ -n "${_HONEY_BADGER_COMMON_LOADED:-}" ]] && return 0
 readonly _HONEY_BADGER_COMMON_LOADED=1
 
+# Generated state (logs, registry, metadata, shell fragments) is private to
+# the installing user. Explicit `install -m` calls still set public modes where
+# a consumer such as bash-completion or apt needs them.
+umask 077
+
 # ── Project root detection (needed to locate the layer modules) ─────────────
 if [[ -z "${HONEY_BADGER_ROOT:-}" ]]; then
     HONEY_BADGER_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -205,7 +210,10 @@ hb_sudo() {
         fi
         return 0
     fi
-    sudo "$@"
+    # The installer's private umask (077) must not leak into package managers:
+    # dnf5 writes system state that unprivileged queries must still read, and a
+    # 0600 state file makes every later `dnf info` fail.
+    ( umask 022; sudo "$@" )
 }
 
 # ── Progress tracking ───────────────────────────────────────────────────────
@@ -241,6 +249,8 @@ _HB_LOCK_FILE="${HOME}/.local/share/honey-badger/install.lock"
 _HB_LOCK_FD=""
 
 hb_acquire_lock() {
+    # A dry run must not create directories or files under the user's home.
+    hb_dry_run && return 0
     mkdir -p "$(dirname "$_HB_LOCK_FILE")" 2>/dev/null || true
     # Append mode never truncates, and the file is never unlinked below, so a
     # concurrently starting run always contends for the same inode.
@@ -281,7 +291,12 @@ _hb_cleanup() {
     # Remove registered temp files
     for f in "${_HB_TEMP_FILES[@]:-}"; do
         if [[ -n "$f" ]]; then
-            rm -f "$f" 2>/dev/null || true
+            # Registered temporaries may be files or disposable directories.
+            if [[ -d "$f" && ! -L "$f" ]]; then
+                rm -rf -- "$f" 2>/dev/null || true
+            else
+                rm -f -- "$f" 2>/dev/null || true
+            fi
         fi
     done
     # Release lock
@@ -315,6 +330,8 @@ hb_backup_file() {
 _HB_CHECKPOINT_FILE="${HOME}/.local/share/honey-badger/checkpoint"
 
 _hb_save_checkpoint() {
+    # Checkpoints are resumable state for real runs; a dry run leaves none.
+    hb_dry_run && return 0
     mkdir -p "$(dirname "$_HB_CHECKPOINT_FILE")" 2>/dev/null || true
     cat > "$_HB_CHECKPOINT_FILE" << ENDCP
 CHECKPOINT_STEP=${_HB_STEP_CURRENT}
@@ -417,7 +434,10 @@ _HB_ROLLBACK_FILE="${HOME}/.local/share/honey-badger/rollback-manifest"
 hb_rollback_init() {
     [[ "${HONEY_BADGER_DRY_RUN:-0}" == "1" ]] && return 0
     mkdir -p "$(dirname "$_HB_ROLLBACK_FILE")" 2>/dev/null || true
-    echo "# Ratel Forge Rollback Manifest - $(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$_HB_ROLLBACK_FILE"
+    # Append a run header instead of truncating: a reinstall with a narrower
+    # profile must not forget ownership of files installed by an earlier run.
+    printf '# Ratel Forge Rollback Manifest - run %s\n' \
+        "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$_HB_ROLLBACK_FILE"
 }
 
 hb_rollback_add_group() {
@@ -475,9 +495,13 @@ hb_verify_keyring_fingerprint() {
 
     homedir="$(mktemp -d 2>/dev/null)" || { log_error "Could not create a temporary GPG home"; return 1; }
     while IFS= read -r line; do
-        [[ "$line" == fpr:* ]] || continue
-        actual+=("$(printf '%s' "${line#fpr:}" | cut -d: -f1)")
-    done < <(gpg --homedir "$homedir" --batch --with-colons --show-keys "$key_file" 2>/dev/null || true)
+        actual+=("$line")
+    done < <(gpg --homedir "$homedir" --batch --with-colons --show-keys "$key_file" 2>/dev/null |
+        awk -F: '
+            $1 == "pub" { want = 1; next }
+            $1 == "sub" { want = 0; next }
+            $1 == "fpr" && want { print $10; want = 0 }
+        ')
     rm -rf "$homedir"
 
     if [[ ${#actual[@]} -eq 0 ]]; then
@@ -504,7 +528,7 @@ hb_verify_keyring_fingerprint() {
 # is supplied. Set HONEY_BADGER_REQUIRE_CHECKSUMS=1 to fail closed when callers
 # forget to pass one. In dry-run mode nothing is fetched.
 hb_download() {
-    local url="$1" dest="$2" expected="${3:-}"
+    local url="$1" dest="$2" expected_checksum="${3:-}"
     local timeout="${HONEY_BADGER_NETWORK_TIMEOUT:-3}"
 
     if hb_dry_run; then
@@ -519,7 +543,14 @@ hb_download() {
             --connect-timeout "$timeout" --max-time 120 \
             "$url" -o "$dest" || { log_error "Download failed: $url"; return 1; }
     elif command -v wget >/dev/null 2>&1; then
-        wget -q --timeout="$timeout" --tries=2 -O "$dest" "$url" \
+        # --https-only refuses a plain-HTTP URL or redirect, matching curl's
+        # --proto/--proto-redir restriction. Older wget builds lack the flag;
+        # adding it only when advertised avoids turning them into hard failures.
+        local -a wget_opts=(-q --max-redirect=5 --timeout="$timeout" --tries=2)
+        if wget --help 2>&1 | grep -q -- '--https-only'; then
+            wget_opts+=(--https-only)
+        fi
+        wget "${wget_opts[@]}" -O "$dest" "$url" \
             || { log_error "Download failed: $url"; return 1; }
     else
         log_error "Neither curl nor wget is available"
@@ -532,12 +563,15 @@ hb_download() {
         return 1
     fi
 
-    if [[ -n "$expected" ]]; then
+    if [[ -n "$expected_checksum" ]]; then
         local actual
         actual="$(_hb_sha256 "$dest")"
-        if [[ "$actual" != "$expected" ]]; then
+        actual="${actual,,}"
+        expected_checksum="${expected_checksum// /}"
+        expected_checksum="${expected_checksum,,}"
+        if [[ "$actual" != "$expected_checksum" ]]; then
             log_error "Checksum mismatch for $url"
-            log_info "expected: $expected"
+            log_info "expected_checksum: $expected_checksum"
             log_info "actual:   ${actual:-unavailable}"
             rm -f "$dest"
             return 1
@@ -605,26 +639,38 @@ hb_enable_service() {
             log_warning "systemd is not running here; $service_name was not enabled"
             return 0
         fi
-        hb_sudo systemctl enable "$service_name" 2>/dev/null || true
-        log_debug "Enabled $service_name via systemd"
+        if hb_sudo systemctl enable "$service_name" 2>/dev/null; then
+            log_debug "Enabled $service_name via systemd"
+        else
+            log_warning "systemd could not enable $service_name"
+        fi
         return 0
     fi
     # OpenRC
     if command -v rc-update >/dev/null 2>&1; then
-        hb_sudo rc-update add "$service_name" default 2>/dev/null || true
-        log_debug "Enabled $service_name via OpenRC"
+        if hb_sudo rc-update add "$service_name" default 2>/dev/null; then
+            log_debug "Enabled $service_name via OpenRC"
+        else
+            log_warning "OpenRC could not enable $service_name"
+        fi
         return 0
     fi
     # runit
     if [[ -d /etc/sv/"$service_name" ]]; then
-        hb_sudo ln -sf "/etc/sv/$service_name" /var/service/ 2>/dev/null || true
-        log_debug "Enabled $service_name via runit"
+        if hb_sudo ln -sf "/etc/sv/$service_name" /var/service/ 2>/dev/null; then
+            log_debug "Enabled $service_name via runit"
+        else
+            log_warning "runit could not enable $service_name"
+        fi
         return 0
     fi
     # SysV init
     if command -v update-rc.d >/dev/null 2>&1; then
-        hb_sudo update-rc.d "$service_name" defaults 2>/dev/null || true
-        log_debug "Enabled $service_name via SysV init"
+        if hb_sudo update-rc.d "$service_name" defaults 2>/dev/null; then
+            log_debug "Enabled $service_name via SysV init"
+        else
+            log_warning "SysV init could not enable $service_name"
+        fi
         return 0
     fi
     log_warning "No supported init system found for enabling $service_name"

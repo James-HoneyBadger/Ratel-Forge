@@ -169,7 +169,7 @@ show_version() {
         codename="$(sed -n 's/^HONEY_BADGER_CODENAME=.*:-*\([^}]*\)}.*$/\1/p' "$conf" | head -n1)"
     fi
 
-    version="${HONEY_BADGER_VERSION:-${version:-3.0.2}}"
+    version="${HONEY_BADGER_VERSION:-${version:-3.0.3}}"
     codename="${HONEY_BADGER_CODENAME:-${codename:-Fearless}}"
 
     printf 'Ratel Forge %s%s\n' "$version" "${codename:+ \"$codename\"}"
@@ -425,9 +425,10 @@ detect_distribution() {
 }
 
 # ── Support evidence ────────────────────────────────────────────────────────
-# A provisioner existing is not evidence that it works. Only Debian has
-# recorded real provisioning; say so before the user approves changes.
-_HB_TESTED_FAMILIES="debian"
+# A provisioner existing is not evidence that it works. Debian, Fedora,
+# openSUSE, and Void have recorded real container lifecycles; say so before the
+# user approves changes.
+_HB_TESTED_FAMILIES="debian fedora opensuse void"
 
 warn_unverified_family() {
     local family="$1"

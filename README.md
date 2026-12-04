@@ -66,11 +66,11 @@ manager, greeter, session, or login behaviour.
 
 | Family | Distributions | Package manager | Init | Evidence |
 |--------|---------------|-----------------|------|----------|
-| **Debian** | Debian, Ubuntu, Mint, Pop!\_OS, Elementary, Zorin, Kali | `apt` | systemd | Tested on Debian 12 (packages only) |
+| **Debian** | Debian, Ubuntu, Mint, Pop!\_OS, Elementary, Zorin, Kali | `apt` | systemd | Tested on Debian 12 (minimal, developer, apps, full) and Ubuntu 24.04 (minimal, developer) |
 | **Arch** | Arch, Manjaro, EndeavourOS, ArcoLinux, Artix | `pacman` | systemd | Experimental |
 | **Fedora** | Fedora, RHEL, CentOS, AlmaLinux, Rocky Linux | `dnf` | systemd | Tested on Fedora 41 (`minimal` and `developer`) |
-| **openSUSE** | Tumbleweed, Leap, SLES, GeckoLinux | `zypper` | systemd | Experimental |
-| **Void** | Void Linux (glibc and musl) | `xbps` | runit | Experimental |
+| **openSUSE** | Tumbleweed, Leap, SLES, GeckoLinux | `zypper` | systemd | Tested on Tumbleweed (minimal) |
+| **Void** | Void Linux (glibc and musl) | `xbps` | runit | Tested on glibc (minimal) |
 | **Gentoo** | Gentoo, Funtoo | `emerge` | OpenRC / systemd | Experimental |
 | **Slackware** | Slackware, Salix | `slackpkg` | SysV init | Experimental |
 
@@ -297,7 +297,7 @@ one design system from start to finish:
   │ Fearless Linux provisioning                                │
   │                                                            │
   ╰────────────────────────────────────────────────────────────╯
-  🦡  v3.0.2 "Fearless" · dry-run
+  🦡  v3.0.3 "Fearless" · dry-run
 
   ── Choose an installation type ─────────────────────────────
 
@@ -443,6 +443,7 @@ before anything runs:
 ```bash
 python3 -m ratelforge inspect                    # describe this machine
 python3 -m ratelforge plan --profile full        # resolve and print a plan
+python3 -m ratelforge verify --profile core      # read-only satisfied/missing check
 python3 -m ratelforge apply --profile core       # dry run (default)
 python3 -m ratelforge apply --profile core --yes # execute for real
 ```
@@ -458,8 +459,15 @@ Properties of the core:
 - **Separate authorization.** Consequential capabilities (for example
   `containers.docker`) are not executed without
   `--allow-authorization containers.docker`, and a dry run is the default.
-- **No silent success.** A missing command, unavailable package, or non-zero
-  exit is reported, never rounded up to success.
+- **No silent success.** A missing command, unavailable package, unreadable
+  inventory, unauthorized action, or non-zero exit is reported, never rounded
+  up to success.
+- **Read-only verification.** `verify` reports each capability as `satisfied`,
+  `missing`, or `unverifiable` and exits non-zero unless every capability is
+  confirmed satisfied.
+- **Real apply is bounded.** `apply --yes` refuses a synthetic `--os-release`
+  and requires a supported family with a detected package manager; synthetic
+  inventories are for read-only `inspect`, `plan`, and `verify`.
 
 On a macOS development host the core runs against synthetic data rather than
 the host: `--os-release` accepts an os-release file to describe a Debian or
@@ -467,7 +475,9 @@ Fedora machine. This exercises planning without pretending to verify Linux
 provisioning.
 
 The Bash installer remains the supported provisioning path. The Python core is
-validated by unit tests (`make py-test`) on Python 3.9 and 3.13.
+validated by unit tests (`make py-test`) on Python 3.9 and 3.13. The two version
+lines are intentionally separate: the Bash release is `3.0.3` while the
+experimental Python package is `0.1.0`.
 
 ## Testing
 

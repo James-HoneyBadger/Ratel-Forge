@@ -26,6 +26,7 @@ check_arch_system() {
         exit 1
     fi
     if [[ -f /etc/os-release ]]; then
+        # shellcheck source=/dev/null
         source /etc/os-release
         log_info "Detected: ${PRETTY_NAME:-Arch Linux}"
     fi
@@ -209,4 +210,6 @@ main() {
     show_post_install
 }
 
-main "$@"
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+    main "$@"
+fi

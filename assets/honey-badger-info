@@ -55,6 +55,7 @@ distro="${HONEY_BADGER_DISTRO:-unknown}"
 log_file="${HONEY_BADGER_LOG:-}"
 
 os_name="Unknown"
+# shellcheck source=/dev/null
 [[ -r /etc/os-release ]] && os_name="$(. /etc/os-release; printf '%s' "${PRETTY_NAME:-Unknown}")"
 cpu="$(awk -F': ' '/model name/ {print $2; exit}' /proc/cpuinfo 2>/dev/null || true)"
 memory="$(free -h 2>/dev/null | awk '/^Mem:/ {print $3 " / " $2}' || true)"

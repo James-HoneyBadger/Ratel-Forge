@@ -22,6 +22,7 @@ show_banner() {
 # ── System check ─────────────────────────────────────────────────────────────
 check_gentoo_system() {
     if [[ -f /etc/os-release ]]; then
+        # shellcheck source=/dev/null
         source /etc/os-release
         log_info "Detected: ${PRETTY_NAME:-Gentoo Linux}"
     fi
@@ -31,7 +32,10 @@ check_gentoo_system() {
 update_system() {
     hb_next_step "Syncing Portage tree and updating system..."
     hb_sudo emerge --sync --quiet
-    hb_sudo emerge --update --deep --newuse @world --quiet || true
+    if ! hb_sudo emerge --update --deep --newuse @world --quiet; then
+        log_warning "World update did not complete; the system may need manual intervention"
+        hb_json_add_error "Gentoo world update failed"
+    fi
     hb_outcome "Would update system packages" "System updated successfully"
 }
 
@@ -149,4 +153,6 @@ main() {
     show_post_install
 }
 
-main "$@"
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+    main "$@"
+fi

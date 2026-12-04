@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from typing import Callable, Sequence
 
 from .models import (
+    ACTION_BLOCKED,
     ACTION_EXECUTED,
     ACTION_FAILED,
     ACTION_INSTALL,
@@ -90,17 +91,21 @@ class Executor:
             return OperationRecord(action.capability, ACTION_SKIPPED, "already satisfied")
 
         if action.kind == ACTION_UNAVAILABLE:
-            return OperationRecord(action.capability, ACTION_SKIPPED, action.reason or "unavailable")
+            return OperationRecord(
+                action.capability, ACTION_UNAVAILABLE, action.reason or "unavailable"
+            )
 
         if action.kind not in (ACTION_INSTALL, ACTION_SYNC):
             return OperationRecord(
-                action.capability, ACTION_SKIPPED, f"no executor for action kind {action.kind!r}"
+                action.capability,
+                ACTION_BLOCKED,
+                f"no executor for action kind {action.kind!r}",
             )
 
         if action.requires_authorization and action.capability not in self._allow_authorization:
             return OperationRecord(
                 action.capability,
-                ACTION_SKIPPED,
+                ACTION_BLOCKED,
                 "needs separate authorization (see the plan's advisories)",
             )
 

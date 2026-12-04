@@ -8,9 +8,13 @@ from ratelforge.adapters import get_adapter
 from ratelforge.catalog import load_catalog
 from ratelforge.models import (
     ACTION_INSTALL,
+    ACTION_PLANNED,
     ACTION_SATISFIED,
     ACTION_SYNC,
     ACTION_UNAVAILABLE,
+    Capability,
+    PackageRef,
+    Profile,
 )
 from ratelforge.planner import PlanOptions, build_plan
 from ratelforge.profiles import load_profiles, resolve_profiles
@@ -95,6 +99,108 @@ class PlannerTests(unittest.TestCase):
             options=PlanOptions(allow_authorization=frozenset({"containers.docker"})),
         )
         self.assertFalse(any("requires separate authorization" in line for line in authorized.advisories))
+
+    def test_overlapping_capability_is_not_claimed_satisfied(self) -> None:
+        catalog = {
+            "a": Capability(
+                id="a",
+                title="A",
+                packages={"debian": (PackageRef("shared-tool"),)},
+            ),
+            "b": Capability(
+                id="b",
+                title="B",
+                packages={"debian": (PackageRef("shared-tool"), PackageRef("extra-tool"))},
+            ),
+        }
+        profiles = [
+            Profile(
+                id="overlap",
+                title="Overlap",
+                description="",
+                capabilities=("a", "b"),
+            )
+        ]
+        plan = build_plan(
+            inventory(),
+            profiles,
+            catalog,
+            adapter=debian_adapter({"shared-tool", "extra-tool"}),
+        )
+        first = next(action for action in plan.actions if action.capability == "a")
+        second = next(action for action in plan.actions if action.capability == "b")
+        self.assertEqual(first.kind, ACTION_INSTALL)
+        self.assertEqual(second.kind, ACTION_INSTALL)
+        self.assertEqual(second.packages, ("extra-tool",))
+
+        only_first = build_plan(
+            inventory(),
+            [profiles[0].__class__(id="only", title="Only", description="", capabilities=("a", "b"))],
+            {
+                "a": catalog["a"],
+                "b": Capability(
+                    id="b",
+                    title="B",
+                    packages={"debian": (PackageRef("shared-tool"),)},
+                ),
+            },
+            adapter=debian_adapter({"shared-tool"}),
+        )
+        covered = next(action for action in only_first.actions if action.capability == "b")
+        self.assertEqual(covered.kind, ACTION_PLANNED)
+        self.assertNotEqual(covered.kind, ACTION_SATISFIED)
+        self.assertIn("earlier action", covered.reason)
+
+    def test_unauthorized_capability_does_not_trigger_metadata_sync(self) -> None:
+        catalog = {
+            "docker": Capability(
+                id="docker",
+                title="Docker",
+                packages={"debian": (PackageRef("docker.io"),)},
+                requires_authorization=True,
+            )
+        }
+        profiles = [
+            Profile(
+                id="only-docker",
+                title="Only Docker",
+                description="",
+                capabilities=("docker",),
+            )
+        ]
+        unauthorized = build_plan(inventory(), profiles, catalog, adapter=debian_adapter())
+        self.assertFalse(any(action.kind == ACTION_SYNC for action in unauthorized.actions))
+
+        authorized = build_plan(
+            inventory(),
+            profiles,
+            catalog,
+            adapter=debian_adapter(),
+            options=PlanOptions(allow_authorization=frozenset({"docker"})),
+        )
+        self.assertTrue(any(action.kind == ACTION_SYNC for action in authorized.actions))
+
+    def test_unreadable_inventory_is_never_treated_as_installed(self) -> None:
+        profiles, catalog = profile("core")
+        from ratelforge.models import Inventory
+
+        broken = Inventory(
+            distro_id="debian",
+            distro_like=(),
+            family="debian",
+            version="12",
+            architecture="x86_64",
+            package_manager="apt-get",
+            installed={},
+            os_release="synthetic",
+            inventory_ok=False,
+            inventory_reason="dpkg-query exited 1",
+        )
+        plan = build_plan(broken, profiles, catalog, adapter=debian_adapter())
+        self.assertTrue(any("inventory unavailable" in line for line in plan.advisories))
+        self.assertFalse(
+            any(action.kind == ACTION_SATISFIED for action in plan.actions)
+        )
 
     def test_skipped_capability_produces_no_action(self) -> None:
         profiles, catalog = profile("core")

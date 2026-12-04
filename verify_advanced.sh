@@ -368,6 +368,10 @@ test_apt_source_reconciliation() {
     run_vscode_repo_helper() {
         # shellcheck source=/dev/null
         source distros/debian/install-debian.sh
+        # Tests operate on disposable fixtures, never invoke real sudo.
+        hb_sudo() { "$@"; }
+        hb_repo_recorded() { return 1; }
+        hb_repo_forget() { return 0; }
         _hb_add_vscode_repository "$apt_dir"
     }
 
@@ -386,7 +390,7 @@ Suites: stable
 Components: main
 Signed-By: /usr/share/keyrings/microsoft.gpg
 EOF
-    echo 'deb [arch=amd64,arm64,armhf signed-by=/etc/apt/trusted.gpg.d/packages.microsoft.gpg] https://packages.microsoft.com/repos/code stable main' \
+    echo 'deb [arch=amd64,arm64,armhf signed-by=/etc/apt/keyrings/packages.microsoft.gpg] https://packages.microsoft.com/repos/code stable main' \
         > "$apt_dir/sources.list.d/vscode.list"
     echo 'deb [signed-by=/k] https://cli.github.com/packages stable main' > "$apt_dir/sources.list.d/github-cli.list"
 
@@ -415,7 +419,7 @@ EOF
     reset_apt_dir
     printf 'deb http://deb.debian.org/debian trixie main\n%s\n' \
         'deb [signed-by=/k] https://packages.microsoft.com/repos/code stable main' > "$apt_dir/sources.list"
-    echo 'deb [signed-by=/etc/apt/trusted.gpg.d/packages.microsoft.gpg] https://packages.microsoft.com/repos/code stable main' \
+    echo 'deb [signed-by=/etc/apt/keyrings/packages.microsoft.gpg] https://packages.microsoft.com/repos/code stable main' \
         > "$apt_dir/sources.list.d/vscode.list"
     cat > "$apt_dir/sources.list.d/vscode.sources" <<'EOF'
 Types: deb
@@ -433,8 +437,46 @@ EOF
         log_fail "Reconciliation removed files it does not own"
     fi
 
+    log_test "A sole legacy VS Code source is retained"
+    reset_apt_dir
+    echo 'deb [signed-by=/etc/apt/keyrings/packages.microsoft.gpg] https://packages.microsoft.com/repos/code stable main' > "$apt_dir/sources.list.d/vscode.list"
+    if ( run_vscode_repo_helper ) >/dev/null 2>&1 && [[ -f "$apt_dir/sources.list.d/vscode.list" ]]; then
+        log_pass "Sole legacy source retained"
+    else
+        log_fail "Sole source removed"
+    fi
+
+    log_test "Mixed legacy source files are not deleted"
+    echo 'deb https://example.invalid/repo stable main' >> "$apt_dir/sources.list.d/vscode.list"
+    echo 'URIs: https://packages.microsoft.com/repos/code' > "$apt_dir/sources.list.d/vscode.sources"
+    if ( run_vscode_repo_helper ) >/dev/null 2>&1 && grep -q 'example.invalid' "$apt_dir/sources.list.d/vscode.list"; then
+        log_pass "Mixed source retained"
+    else
+        log_fail "Mixed source removed"
+    fi
+
+    log_test "A symlinked source file is never treated as ours"
+    reset_apt_dir
+    printf 'deb [signed-by=/etc/apt/keyrings/packages.microsoft.gpg] https://packages.microsoft.com/repos/code stable main\n' \
+        > "$apt_dir/real-vscode.list"
+    ln -s ../real-vscode.list "$apt_dir/sources.list.d/vscode.list"
+    cat > "$apt_dir/sources.list.d/vscode.sources" <<'EOF'
+Types: deb
+URIs: https://packages.microsoft.com/repos/code
+Suites: stable
+Components: main
+Signed-By: /usr/share/keyrings/microsoft.gpg
+EOF
+    if ( run_vscode_repo_helper ) >/dev/null 2>&1 \
+        && [[ -L "$apt_dir/sources.list.d/vscode.list" ]] \
+        && [[ -f "$apt_dir/real-vscode.list" ]]; then
+        log_pass "Symlinks are left alone"
+    else
+        log_fail "A symlinked source was removed or followed"
+    fi
+
     log_test "Apt keyrings are installed world-readable"
-    if grep -q 'install -m 0644' distros/debian/install-debian.sh \
+    if grep -Eq 'install -m 0644|chmod 0644' distros/debian/install-debian.sh \
         && ! grep -qE 'hb_sudo cp "[^"]*" /usr/share/keyrings/' distros/debian/install-debian.sh; then
         log_pass "Keyrings are readable by the _apt user"
     else
@@ -481,6 +523,36 @@ EOF
         log_warn "gpg is unavailable; skipping fingerprint verification test"
     fi
 
+    log_test "Fingerprint verification accepts the primary key, not a subkey"
+    if command -v gpg >/dev/null 2>&1; then
+        local gnupg key_file primary subkey
+        gnupg="$(mktemp -d)"
+        key_file="$apt_dir/test-key.asc"
+        if GNUPGHOME="$gnupg" gpg --batch --quiet --pinentry-mode loopback \
+            --passphrase '' --quick-gen-key "Ratel Test <ratel-test@example.invalid>" \
+            default default never >/dev/null 2>&1; then
+            mapfile -t _fprs < <(GNUPGHOME="$gnupg" gpg --batch --with-colons --list-keys 2>/dev/null |
+                awk -F: '$1 == "fpr" { print $10 }')
+            primary="${_fprs[0]:-}"
+            subkey="${_fprs[1]:-}"
+            GNUPGHOME="$gnupg" gpg --batch --armor --export > "$key_file" 2>/dev/null
+            if [[ -n "$primary" && -n "$subkey" ]] \
+                && ( source lib/common.sh
+                     hb_verify_keyring_fingerprint "$key_file" "$primary" ) >/dev/null 2>&1 \
+                && ! ( source lib/common.sh
+                       hb_verify_keyring_fingerprint "$key_file" "$subkey" ) >/dev/null 2>&1; then
+                log_pass "Only the primary key fingerprint is trusted"
+            else
+                log_fail "A subkey fingerprint satisfied primary-key verification"
+            fi
+        else
+            log_warn "Could not generate a temporary key; skipping primary-fingerprint test"
+        fi
+        rm -rf "$gnupg"
+    else
+        log_warn "gpg is unavailable; skipping primary-fingerprint test"
+    fi
+
     rm -rf "$apt_dir"
 }
 
@@ -503,6 +575,19 @@ test_state_and_uninstall_safety() {
         log_pass "Lock file is user-scoped"
     else
         log_fail "Lock file is still created at a predictable /tmp path"
+    fi
+
+    log_test "Dry run creates no lock or checkpoint under HOME"
+    local dry_home="$sandbox/dry-home"
+    mkdir -p "$dry_home"
+    if ( HOME="$dry_home"; export HONEY_BADGER_ROOT="$PWD" HONEY_BADGER_DRY_RUN=1
+         source lib/common.sh >/dev/null 2>&1
+         hb_acquire_lock
+         _hb_save_checkpoint ) >/dev/null 2>&1 \
+        && [[ ! -e "$dry_home/.local/share/honey-badger" ]]; then
+        log_pass "Dry run leaves the user's home untouched"
+    else
+        log_fail "Dry run created runtime state under HOME"
     fi
 
     log_test "The JSON summary does not follow symlinks"
@@ -742,6 +827,48 @@ test_repository_registry() {
         log_pass "Unexpected repository paths are left alone"
     else
         log_fail "Uninstall removed a path outside /etc/apt"
+    fi
+
+    log_test "Uninstall validates registry paths and content before deleting"
+    if grep -q '_path_under "$source_file" /etc/apt/sources.list.d' uninstall.sh \
+        && grep -q '_source_matches_record "$source_file"' uninstall.sh \
+        && ! grep -q '/etc/apt/\*)' uninstall.sh; then
+        log_pass "Registry entries are re-validated as apt sources"
+    else
+        log_fail "Uninstall still trusts arbitrary registry paths"
+    fi
+
+    log_test "A registry write failure is reported, not fatal"
+    local bad_home="$sandbox/write-failure-home"
+    mkdir -p "$bad_home/.local/share"
+    : > "$bad_home/.local/share/honey-badger"
+    if ( HOME="$bad_home"; HONEY_BADGER_ROOT="$PWD"
+         source lib/common.sh >/dev/null 2>&1
+         source distros/debian/install-debian.sh >/dev/null 2>&1
+         hb_json_init
+         _hb_record_repository "Vendor" "https://example.invalid/repo" \
+             "/etc/apt/sources.list.d/vendor.list" "/etc/apt/keyrings/vendor.gpg" "fingerprint"
+         (( ${#_HB_JSON_ERRORS[@]} > 0 )) ) >/dev/null 2>&1; then
+        log_pass "Registry write failure is recorded without aborting"
+    else
+        log_fail "Registry write failure aborted provisioning or went unrecorded"
+    fi
+
+    log_test "System upgrades and docker group changes require authorization"
+    local no_upgrade with_upgrade
+    no_upgrade=$( ( source distros/debian/install-debian.sh
+        hb_sudo() { printf 'SUDO:%s\n' "$*"; }
+        HONEY_BADGER_SYSTEM_UPGRADE=0
+        update_system ) 2>/dev/null || true)
+    with_upgrade=$( ( source distros/debian/install-debian.sh
+        hb_sudo() { printf 'SUDO:%s\n' "$*"; }
+        HONEY_BADGER_SYSTEM_UPGRADE=1
+        update_system ) 2>/dev/null || true)
+    if [[ "$no_upgrade" != *"apt upgrade"* && "$with_upgrade" == *"apt upgrade"* ]] \
+        && grep -q 'HONEY_BADGER_ALLOW_DOCKER_GROUP:-0' lib/common.sh; then
+        log_pass "Consequential package and group changes are opt-in"
+    else
+        log_fail "An upgrade or group change is not authorization-gated"
     fi
 
     log_test "Uninstall processes the registry and the doctor reports it"

@@ -57,11 +57,16 @@ setup_slackpkg() {
 # ── System update ───────────────────────────────────────────────────────────
 update_system() {
     hb_next_step "Updating system packages..."
+    local status=0
     if is_noninteractive; then
         # batch mode: auto-accept
-        echo "Y" | hb_sudo slackpkg upgrade-all || true
+        echo "Y" | hb_sudo slackpkg upgrade-all || status=$?
     else
-        hb_sudo slackpkg upgrade-all || true
+        hb_sudo slackpkg upgrade-all || status=$?
+    fi
+    if [[ $status -ne 0 ]]; then
+        log_warning "slackpkg upgrade-all exited $status; the system may be partially updated"
+        hb_json_add_error "system package upgrade failed (exit $status)"
     fi
     hb_outcome "Would update system packages" "System updated"
 }
@@ -75,14 +80,19 @@ install_disk_sets() {
         return 0
     fi
     hb_next_step "Installing $set_type disk sets..."
+    local failed=0 disk_set
     for disk_set in "${sets_ref[@]}"; do
         log_info "Installing disk set: $disk_set"
         if is_noninteractive; then
-            echo "Y" | hb_sudo slackpkg install-new "$disk_set" 2>/dev/null || true
+            echo "Y" | hb_sudo slackpkg install-new "$disk_set" 2>/dev/null || failed=$((failed + 1))
         else
-            hb_sudo slackpkg install-new "$disk_set" || true
+            hb_sudo slackpkg install-new "$disk_set" || failed=$((failed + 1))
         fi
     done
+    if [[ $failed -gt 0 ]]; then
+        log_warning "$failed $set_type disk set(s) could not be installed"
+        hb_json_add_error "$failed $set_type disk set(s) failed"
+    fi
     hb_outcome "Would install $set_type disk sets" "Installed $set_type disk sets"
 }
 
@@ -164,10 +174,10 @@ setup_sbopkg() {
     # Compiled-in digest for the default release, so the common path is
     # verified out of the box. Another version needs its own digest.
     local default_digest="c302e306523b234bb025f1a74ee66d3037cfd25f2cc6ffd5f909e4d6278b5db6"
-    local expected="${HONEY_BADGER_SBOPKG_SHA256:-}"
-    if [[ -z "$expected" && "${HONEY_BADGER_ALLOW_UNVERIFIED_DOWNLOADS:-0}" != "1" ]]; then
+    local expected_sha256="${HONEY_BADGER_SBOPKG_SHA256:-}"
+    if [[ -z "$expected_sha256" && "${HONEY_BADGER_ALLOW_UNVERIFIED_DOWNLOADS:-0}" != "1" ]]; then
         if [[ "$sbopkg_version" == "0.38.2" ]]; then
-            expected="$default_digest"
+            expected_sha256="$default_digest"
         else
             log_warning "Refusing to install sbopkg ${sbopkg_version} without a pinned checksum."
             log_info "Set HONEY_BADGER_SBOPKG_SHA256=<sha256 of ${sbopkg_url##*/}> to enable it,"
@@ -176,14 +186,14 @@ setup_sbopkg() {
             return 0
         fi
     fi
-    if [[ -z "$expected" ]]; then
+    if [[ -z "$expected_sha256" ]]; then
         log_warning "Installing sbopkg without checksum verification (HONEY_BADGER_ALLOW_UNVERIFIED_DOWNLOADS=1)"
     fi
 
     local tmp_pkg
     tmp_pkg=$(mktemp /tmp/sbopkg.XXXXXX.tgz)
     hb_register_temp "$tmp_pkg"
-    if hb_download "$sbopkg_url" "$tmp_pkg" "$expected"; then
+    if hb_download "$sbopkg_url" "$tmp_pkg" "$expected_sha256"; then
         hb_sudo installpkg "$tmp_pkg"
         rm -f "$tmp_pkg"
         hb_sudo sbopkg -r 2>/dev/null || true
@@ -244,7 +254,10 @@ setup_docker_slackware() {
         fi
         if command -v docker >/dev/null 2>&1 && [[ -x /etc/rc.d/rc.docker ]]; then
             hb_sudo chmod +x /etc/rc.d/rc.docker
-            hb_sudo /etc/rc.d/rc.docker start 2>/dev/null || true
+            if ! hb_sudo /etc/rc.d/rc.docker start 2>/dev/null; then
+                log_warning "Docker is installed but /etc/rc.d/rc.docker start failed"
+                hb_json_add_error "Docker service start failed"
+            fi
         fi
     fi
 
@@ -294,4 +307,6 @@ main() {
     show_post_install
 }
 
-main "$@"
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+    main "$@"
+fi

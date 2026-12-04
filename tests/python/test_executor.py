@@ -7,6 +7,8 @@ import unittest
 from ratelforge.catalog import load_catalog
 from ratelforge.executor import CommandResult, Executor
 from ratelforge.models import (
+    ACTION_BLOCKED,
+    ACTION_UNAVAILABLE,
     ACTION_EXECUTED,
     ACTION_FAILED,
     ACTION_PLANNED,
@@ -55,8 +57,9 @@ class ExecutorTests(unittest.TestCase):
         report = Executor(runner=runner, dry_run=False, euid=1000).execute(make_plan("containers"))
 
         docker = next(record for record in report.records if record.capability == "containers.docker")
-        self.assertEqual(docker.kind, ACTION_SKIPPED)
+        self.assertEqual(docker.kind, ACTION_BLOCKED)
         self.assertIn("authorization", docker.detail)
+        self.assertFalse(report.ok)
         self.assertFalse(any("docker" in " ".join(call) for call in runner.calls))
 
     def test_authorized_action_runs_through_sudo(self) -> None:
@@ -81,6 +84,18 @@ class ExecutorTests(unittest.TestCase):
         self.assertEqual(len(report.failures), 1)
         self.assertEqual(report.records[-1].returncode, 1)
         self.assertEqual(len(runner.calls), 1)
+
+    def test_unavailable_actions_make_the_report_incomplete(self) -> None:
+        catalog = load_catalog()
+        profiles = resolve_profiles(load_profiles(), ["core"], catalog)
+        plan = build_plan(inventory(family=None), profiles, catalog)
+        report = Executor(dry_run=True, euid=0).execute(plan)
+
+        self.assertFalse(report.ok)
+        self.assertTrue(report.blocked)
+        self.assertTrue(
+            all(record.kind == ACTION_UNAVAILABLE for record in report.blocked)
+        )
 
     def test_satisfied_actions_are_skipped_without_commands(self) -> None:
         runner = RecordingRunner()

@@ -9,6 +9,7 @@ from typing import Iterable, Mapping, Sequence
 from .adapters import PackageManagerAdapter, get_adapter
 from .models import (
     ACTION_INSTALL,
+    ACTION_PLANNED,
     ACTION_SATISFIED,
     ACTION_SYNC,
     ACTION_UNAVAILABLE,
@@ -58,8 +59,15 @@ def build_plan(
 
     actions: list[PlanAction] = []
     advisories: list[str] = []
-    planned: set[tuple[str, str]] = set()
+    planned_owner: dict[tuple[str, str], str] = {}
     seen_capabilities: set[str] = set()
+
+    if not inventory.inventory_ok:
+        advisories.append(
+            "installed-package inventory unavailable"
+            f" ({inventory.inventory_reason or 'unknown reason'});"
+            " every package is treated as missing"
+        )
 
     for profile in profiles:
         for capability_id in profile.capabilities:
@@ -110,14 +118,17 @@ def build_plan(
 
             missing = [ref for ref in refs if not inventory.is_installed(ref.name)]
             fresh: list[PackageRef] = []
+            covered_by: set[str] = set()
             for ref in missing:
                 key = (ref.source, ref.name)
-                if key in planned:
+                owner = planned_owner.get(key)
+                if owner is not None:
+                    covered_by.add(owner)
                     continue
-                planned.add(key)
+                planned_owner[key] = capability.id
                 fresh.append(ref)
 
-            if not fresh:
+            if not missing:
                 actions.append(
                     PlanAction(
                         capability=capability.id,
@@ -125,6 +136,21 @@ def build_plan(
                         kind=ACTION_SATISFIED,
                         packages=tuple(ref.name for ref in refs),
                         reason="already installed",
+                    )
+                )
+                continue
+
+            if not fresh:
+                # Another capability already installs these exact packages.
+                # That is not the same as them being present, and saying so
+                # would hide whether the earlier action ever ran.
+                actions.append(
+                    PlanAction(
+                        capability=capability.id,
+                        title=capability.title,
+                        kind=ACTION_PLANNED,
+                        packages=tuple(ref.name for ref in missing),
+                        reason="covered by an earlier action: " + ", ".join(sorted(covered_by)),
                     )
                 )
                 continue
@@ -151,7 +177,13 @@ def build_plan(
     # Repository metadata may be stale or absent (a fresh container has no
     # package lists at all). Refresh it once, immediately before the first
     # install, and never when nothing needs installing.
-    if adapter is not None and any(action.kind == ACTION_INSTALL for action in actions):
+    authorized_installs = [
+        action
+        for action in actions
+        if action.kind == ACTION_INSTALL
+        and (not action.requires_authorization or action.capability in options.allow_authorization)
+    ]
+    if adapter is not None and authorized_installs:
         sync = adapter.sync_commands()
         if sync:
             actions.insert(

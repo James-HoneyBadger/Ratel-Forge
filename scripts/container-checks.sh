@@ -39,6 +39,15 @@ command -v rg >/dev/null || fail "ripgrep is missing after install"
 { command -v fdfind || command -v fd; } >/dev/null || fail "fd is missing after install"
 { command -v batcat || command -v bat; } >/dev/null || fail "bat is missing after install"
 
+echo "== verify command (read-only) =="
+python -m ratelforge verify --profile core --json > /tmp/verify.json || fail "verify failed after a successful apply"
+python - <<'PY' || fail "verify did not confirm the installed profile"
+import json
+results = json.load(open('/tmp/verify.json'))
+assert results, results
+assert all(item['status'] == 'satisfied' for item in results), results
+PY
+
 echo "== apply again (idempotence) =="
 python -m ratelforge apply --profile core --yes > /tmp/apply2.txt
 grep -q 'Result         ok' /tmp/apply2.txt || fail "second apply failed"

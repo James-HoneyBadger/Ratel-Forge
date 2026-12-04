@@ -123,45 +123,90 @@ def _parse_tsv(output: str) -> dict[str, str]:
     return installed
 
 
-def _installed_debian(runner: Runner) -> dict[str, str]:
+def _installed_debian(runner: Runner) -> tuple[dict[str, str], bool, str]:
+    """Read only fully installed dpkg packages.
+
+    ``dpkg-query -W`` also lists residual "config-files" entries left behind by
+    a removal; reporting those as installed would make a plan claim a package
+    is present when its files are gone. Package names may carry an
+    architecture suffix (``libc6:amd64``), so the bare name is recorded too.
+    """
+
     code, output = runner(
-        ("dpkg-query", "-W", "-f=${binary:Package}\t${Version}\n")
+        (
+            "dpkg-query",
+            "-W",
+            "-f=${binary:Package}\t${Version}\t${db:Status-Abbrev}\n",
+        )
     )
-    return _parse_tsv(output) if code == 0 else {}
+    if code != 0:
+        return {}, False, f"dpkg-query exited {code}"
+    installed: dict[str, str] = {}
+    for line in output.splitlines():
+        parts = line.split("\t")
+        if len(parts) < 3:
+            continue
+        name, version, status = parts[0].strip(), parts[1].strip(), parts[2].strip()
+        if not name or not status.startswith("ii"):
+            continue
+        installed[name] = version
+        base = name.rsplit(":", 1)[0]
+        if base != name:
+            installed.setdefault(base, version)
+    return installed, True, ""
 
 
-def _installed_rpm(runner: Runner) -> dict[str, str]:
+def _installed_rpm(runner: Runner) -> tuple[dict[str, str], bool, str]:
     code, output = runner(
         ("rpm", "-qa", "--qf", "%{NAME}\t%{VERSION}-%{RELEASE}\n")
     )
-    return _parse_tsv(output) if code == 0 else {}
+    if code != 0:
+        return {}, False, f"rpm exited {code}"
+    return _parse_tsv(output), True, ""
 
 
-def _installed_pacman(runner: Runner) -> dict[str, str]:
+def _installed_pacman(runner: Runner) -> tuple[dict[str, str], bool, str]:
     code, output = runner(("pacman", "-Q"))
     if code != 0:
-        return {}
+        return {}, False, f"pacman exited {code}"
     installed: dict[str, str] = {}
     for line in output.splitlines():
         parts = line.split(maxsplit=1)
         if len(parts) == 2:
             installed[parts[0]] = parts[1]
-    return installed
+    return installed, True, ""
 
 
-def _installed_void(runner: Runner) -> dict[str, str]:
+def _installed_void(runner: Runner) -> tuple[dict[str, str], bool, str]:
+    """Parse ``xbps-query -l``: ``ii <name>-<version>_<rev> <description>``.
+
+    The package and version are one hyphen-separated field, not separate
+    columns; the remainder is a free-text description.
+    """
+
     code, output = runner(("xbps-query", "-l"))
     if code != 0:
-        return {}
+        return {}, False, f"xbps-query exited {code}"
     installed: dict[str, str] = {}
     for line in output.splitlines():
-        parts = line.split()
-        if len(parts) >= 3 and parts[0] == "ii":
-            installed[parts[1]] = parts[2]
-    return installed
+        parts = line.split(None, 2)
+        if len(parts) < 2 or parts[0] != "ii":
+            continue
+        pkgver = parts[1]
+        name, separator, version = pkgver.rpartition("-")
+        if not separator or not name:
+            continue
+        installed[name] = version
+    return installed, True, ""
 
 
-def read_installed(family: str | None, runner: Runner) -> dict[str, str]:
+def read_installed(family: str | None, runner: Runner) -> tuple[dict[str, str], bool, str]:
+    """Return ``(packages, ok, reason)``.
+
+    ``ok=False`` means the inventory could not be read. Callers must not treat
+    that as an empty machine: absence of evidence is not evidence of absence.
+    """
+
     if family == "debian":
         return _installed_debian(runner)
     if family in {"fedora", "opensuse"}:
@@ -170,7 +215,9 @@ def read_installed(family: str | None, runner: Runner) -> dict[str, str]:
         return _installed_pacman(runner)
     if family == "void":
         return _installed_void(runner)
-    return {}
+    if family in {"gentoo", "slackware"}:
+        return {}, False, f"package inventory is not implemented for the {family} family"
+    return {}, True, ""
 
 
 def collect(
@@ -197,6 +244,7 @@ def collect(
 
     family = detect_family(values, which=which, path_exists=path_exists)
     command = next((name for name, fam in _PACKAGE_MANAGERS if fam == family and which(name)), None)
+    installed, inventory_ok, inventory_reason = read_installed(family, runner)
 
     return Inventory(
         distro_id=values.get("ID", ""),
@@ -205,6 +253,8 @@ def collect(
         version=values.get("VERSION_ID", ""),
         architecture=architecture or platform.machine(),
         package_manager=command,
-        installed=read_installed(family, runner),
+        installed=installed,
         os_release=str(path),
+        inventory_ok=inventory_ok,
+        inventory_reason=inventory_reason,
     )

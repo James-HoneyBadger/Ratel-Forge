@@ -22,6 +22,7 @@ show_banner() {
 # ── System check ─────────────────────────────────────────────────────────────
 check_opensuse_system() {
     if [[ -f /etc/os-release ]]; then
+        # shellcheck source=/dev/null
         source /etc/os-release
         log_info "Detected: ${PRETTY_NAME:-openSUSE}"
     fi
@@ -74,7 +75,14 @@ install_zypper_packages() {
 # ── Packman repository (multimedia codecs) ───────────────────────────────────
 setup_packman() {
     hb_next_step "Setting up Packman repository for multimedia codecs..."
+    # Packman is a third-party repository. Adding it changes what zypper will
+    # trust, so it requires the same explicit authorization as apt repositories.
+    if [[ "${HONEY_BADGER_ALLOW_THIRD_PARTY_REPOS:-0}" != "1" ]]; then
+        log_info "Skipping the third-party Packman repository (pass --allow-third-party-repos to add it)"
+        return 0
+    fi
     if [[ -f /etc/os-release ]]; then
+        # shellcheck source=/dev/null
         source /etc/os-release
         local repo_url=""
         case "${ID:-}" in
@@ -94,9 +102,16 @@ setup_packman() {
                 fi
                 ;;
         esac
-        if ! zypper repos | grep -qi packman; then
-            hb_sudo zypper ar -cfp 90 "$repo_url" packman 2>/dev/null || true
-            hb_sudo zypper --non-interactive refresh 2>/dev/null || true
+        if ! zypper repos 2>/dev/null | grep -qi packman; then
+            if ! hb_sudo zypper ar -cfp 90 "$repo_url" packman 2>/dev/null; then
+                log_warning "Could not add the Packman repository"
+                hb_json_add_error "Packman repository add failed"
+                return 0
+            fi
+            if ! hb_sudo zypper --non-interactive refresh 2>/dev/null; then
+                log_warning "Packman was added but repository metadata refresh failed"
+                hb_json_add_error "Packman metadata refresh failed"
+            fi
         fi
         hb_outcome "Would configure the Packman repository" "Packman repository configured"
     fi
@@ -139,7 +154,10 @@ setup_dev_opensuse() {
     fi
 
     hb_next_step "Installing openSUSE development pattern..."
-    hb_sudo zypper --non-interactive install -t pattern devel_basis 2>/dev/null || true
+    hb_sudo zypper --non-interactive install -t pattern devel_basis 2>/dev/null || {
+        log_warning "The devel_basis pattern could not be installed; continuing with the declared packages"
+        hb_json_add_error "openSUSE devel_basis pattern install failed"
+    }
     setup_development_environment
 }
 
@@ -184,4 +202,6 @@ main() {
     show_post_install
 }
 
-main "$@"
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+    main "$@"
+fi

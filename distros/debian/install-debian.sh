@@ -15,6 +15,7 @@ show_banner() {
 # ── System check ─────────────────────────────────────────────────────────────
 check_debian_system() {
     if [[ -f /etc/os-release ]]; then
+        # shellcheck source=/dev/null
         source /etc/os-release
         log_info "Detected: ${PRETTY_NAME:-Debian}"
     fi
@@ -62,7 +63,41 @@ _hb_keyring_dir() {
 _hb_source_is_ours() {
     local file="$1" url="$2" keyring="$3"
     [[ -f "$file" ]] || return 1
-    grep -qF "$url" "$file" 2>/dev/null && grep -qF "$keyring" "$file" 2>/dev/null
+    # Never remove a mixed source file, even if it contains our URL and key.
+    [[ ! -L "$file" ]] || return 1
+    # Ownership is proven by one active line whose URL field and signed-by
+    # option match exactly what this installer writes. Substring matches (in a
+    # comment, a different host, or a similarly named keyring) prove nothing.
+    awk -v url="$url" -v key="$keyring" '
+        BEGIN {
+            nkey = split(key, keyparts, "/")
+            keybase = keyparts[nkey]
+        }
+        /^[[:space:]]*($|#)/ { next }
+        {
+            count++
+            if (count > 1 || $1 != "deb") bad = 1
+            url_found = 0
+            key_found = 0
+            for (i = 2; i <= NF; i++) {
+                token = $i
+                gsub(/^\[/, "", token)
+                gsub(/\]$/, "", token)
+                n = split(token, parts, ",")
+                for (j = 1; j <= n; j++) {
+                    if (parts[j] == url) url_found = 1
+                    if (parts[j] == "signed-by=" key) {
+                        key_found = 1
+                    } else if (index(parts[j], "signed-by=") == 1) {
+                        nval = split(substr(parts[j], 11), valparts, "/")
+                        if (nval > 0 && valparts[nval] == keybase) key_found = 1
+                    }
+                }
+            }
+            if (!url_found || !key_found) bad = 1
+        }
+        END { exit !(count == 1 && !bad) }
+    ' "$file"
 }
 
 # Install a downloaded armored key as a scoped, world-readable keyring.
@@ -78,10 +113,16 @@ _hb_record_repository() {
     local publisher="$1" url="$2" source_file="$3" keyring="$4" verification="$5"
     local compat="unknown"
     if [[ -r /etc/os-release ]]; then
+        # shellcheck source=/dev/null
         compat="$(. /etc/os-release 2>/dev/null; printf '%s-%s' "${ID:-unknown}" "${VERSION_CODENAME:-${VERSION_ID:-unknown}}")"
     fi
-    hb_repo_record "$publisher" "$url" "$compat" "${_HB_VERIFIED_FINGERPRINT:--}" \
-        "$verification" "$source_file" "$keyring"
+    [[ "${_HB_VERIFIED_FINGERPRINT:--}" != "-" ]] || verification="unverified"
+    if ! hb_repo_record "$publisher" "$url" "$compat" "${_HB_VERIFIED_FINGERPRINT:--}" \
+        "$verification" "$source_file" "$keyring"; then
+        # The repository itself is usable; only later ownership is uncertain.
+        log_warning "Could not record $publisher in the managed-repository registry"
+        hb_json_add_error "repository registry write failed: $publisher"
+    fi
 }
 
 # Configure the VS Code apt repository exactly once. apt refuses to merge two
@@ -93,14 +134,15 @@ _hb_record_repository() {
 _hb_add_vscode_repository() {
     local apt_dir="${1:-/etc/apt}"
     local -a existing_sources=()
+    local keyring_dir keyring source_file legacy
+    keyring_dir="$(_hb_keyring_dir "$apt_dir")"
+    keyring="$keyring_dir/packages.microsoft.gpg"
+    source_file="$apt_dir/sources.list.d/vscode.list"
     mapfile -t existing_sources < <(_hb_vscode_source_files "$apt_dir")
 
     if [[ ${#existing_sources[@]} -gt 0 ]]; then
-        # Only the legacy file this installer writes may ever be removed.
-        # Deleting anything else (sources.list, a hand-written entry) would
-        # drop repositories the user depends on, so any other definition is
-        # simply honoured as-is.
-        local legacy="$apt_dir/sources.list.d/vscode.list"
+        # Keep every independent definition. Never remove the only source.
+        legacy="$source_file"
         local -a keep=()
         local file preferred
         for file in "${existing_sources[@]}"; do
@@ -108,10 +150,9 @@ _hb_add_vscode_repository() {
         done
 
         if [[ ${#keep[@]} -gt 0 && -f "$legacy" ]]; then
-            # Removing a source file requires evidence of ownership: either a
-            # registry record, or content that is exactly what we write.
-            if hb_repo_recorded "$legacy" ||
-               _hb_source_is_ours "$legacy" 'packages.microsoft.com/repos/code' 'packages.microsoft.gpg'; then
+            # Removing a source file requires evidence of ownership: content
+            # that matches exactly what we write.
+            if _hb_source_is_ours "$legacy" 'https://packages.microsoft.com/repos/code' "$keyring"; then
                 hb_sudo rm -f "$legacy"
                 hb_repo_forget "$legacy" 2>/dev/null || true
                 log_info "Removed duplicate VS Code source definition: $legacy"
@@ -131,10 +172,7 @@ _hb_add_vscode_repository() {
     fi
 
     log_info "Adding VS Code repository..."
-    local gpg_tmp keyring_dir keyring source_file
-    keyring_dir="$(_hb_keyring_dir "$apt_dir")"
-    keyring="$keyring_dir/packages.microsoft.gpg"
-    source_file="$apt_dir/sources.list.d/vscode.list"
+    local gpg_tmp
     gpg_tmp="$(mktemp)"
     hb_register_temp "$gpg_tmp"
     if hb_download "https://packages.microsoft.com/keys/microsoft.asc" "$gpg_tmp" \
@@ -149,7 +187,10 @@ _hb_add_vscode_repository() {
                 | hb_sudo tee "$source_file" >/dev/null
             _hb_record_repository "Microsoft (Visual Studio Code)" \
                 "https://packages.microsoft.com/repos/code" \
-                "$source_file" "$keyring" "fingerprint" 2>/dev/null || true
+                "$source_file" "$keyring" "fingerprint"
+        else
+            log_warning "Failed to install the VS Code signing keyring"
+            hb_json_add_error "VS Code keyring install failed"
         fi
     else
         log_warning "Failed to download the VS Code signing key"
@@ -168,7 +209,7 @@ _hb_add_nodesource_repository() {
     [[ "$major" =~ ^[0-9]+$ ]] || major=24
 
     local -a existing=()
-    mapfile -t existing < <(_hb_apt_source_files 'deb.nodesource.com' "$apt_dir")
+    mapfile -t existing < <(_hb_apt_source_files 'deb.nodesource.com' "$apt_dir") || true
     if [[ ${#existing[@]} -gt 0 ]]; then
         log_info "Node.js repository already configured: ${existing[0]}"
         return 0
@@ -193,13 +234,18 @@ _hb_add_nodesource_repository() {
         return 0
     fi
     mkdir -p "$keyring_dir" 2>/dev/null || hb_sudo mkdir -p "$keyring_dir"
-    _hb_install_keyring "$key_tmp" "$keyring"
+    if ! _hb_install_keyring "$key_tmp" "$keyring"; then
+        log_warning "Failed to install the NodeSource signing keyring"
+        hb_json_add_error "NodeSource keyring install failed"
+        rm -f "$key_tmp"
+        return 0
+    fi
     printf 'deb [signed-by=%s] https://deb.nodesource.com/node_%s.x nodistro main\n' \
         "$keyring" "$major" \
         | hb_sudo tee "$source_file" >/dev/null
     _hb_record_repository "NodeSource (Node.js)" \
         "https://deb.nodesource.com/node_${major}.x" \
-        "$source_file" "$keyring" "fingerprint" 2>/dev/null || true
+        "$source_file" "$keyring" "fingerprint"
     rm -f "$key_tmp"
     hb_outcome "Would add the Node.js repository" "Node.js repository added"
 }
@@ -271,11 +317,12 @@ _hb_key_is_trusted() {
         return 1
     fi
 
-    local candidate
+    local candidate normalized_expected
     while IFS= read -r candidate; do
         [[ "$candidate" =~ ^[0-9A-Fa-f]{40,64}$ ]] || continue
         for expected in "${allowed_list[@]}"; do
-            if [[ "${candidate^^}" == "${expected//[[:space:]]/}" ]]; then
+            normalized_expected="${expected//[[:space:]]/}"
+            if [[ "${candidate^^}" == "${normalized_expected^^}" ]]; then
                 _HB_VERIFIED_FINGERPRINT="${candidate^^}"
                 break 2
             fi
@@ -353,7 +400,7 @@ add_repositories() {
                     | hb_sudo tee "$gh_source" >/dev/null
                 _hb_record_repository "GitHub (CLI)" \
                     "https://cli.github.com/packages" \
-                    "$gh_source" "$gh_keyring" "fingerprint" 2>/dev/null || true
+                    "$gh_source" "$gh_keyring" "fingerprint"
             else
                 log_warning "Failed to install the GitHub CLI keyring"
                 hb_json_add_error "GitHub CLI keyring install failed"
@@ -451,7 +498,11 @@ install_snap_packages() {
     fi
     if ! command -v snap >/dev/null 2>&1; then
         log_info "Installing snapd..."
-        hb_sudo apt install -y snapd
+        if ! hb_sudo apt install -y snapd; then
+            log_warning "Could not install snapd; Snap packages will be unavailable"
+            hb_json_add_error "snapd installation failed"
+            return 0
+        fi
         hb_sudo systemctl enable --now snapd.socket 2>/dev/null || true
     fi
     if [[ ${#packages_ref[@]} -eq 0 ]]; then return 0; fi
@@ -485,6 +536,9 @@ install_flatpak_packages() {
     if ! command -v flatpak >/dev/null 2>&1; then
         log_info "Installing Flatpak..."
         hb_sudo apt install -y flatpak
+    fi
+    # Idempotent, and also repairs a host where flatpak exists without Flathub.
+    if command -v flatpak >/dev/null 2>&1; then
         hb_sudo flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
     fi
     if [[ ${#packages_ref[@]} -eq 0 ]]; then return 0; fi

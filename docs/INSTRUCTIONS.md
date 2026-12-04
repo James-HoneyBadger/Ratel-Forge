@@ -264,7 +264,33 @@ Utility conventions:
    make check
    ```
 
-5. Dry-run every type:
+5. Run the container evidence for every advertised tested family/profile:
+
+   ```bash
+   make integration
+   make resume
+   make lifecycle
+   RF_PROFILE=developer make lifecycle
+   RF_LIFECYCLE_IMAGE=ubuntu:24.04 make lifecycle
+   RF_LIFECYCLE_IMAGE=ubuntu:24.04 RF_PROFILE=developer make lifecycle
+   RF_LIFECYCLE_IMAGE=fedora:41 make lifecycle
+   RF_LIFECYCLE_IMAGE=fedora:41 RF_PROFILE=developer make lifecycle
+   RF_LIFECYCLE_IMAGE=opensuse/tumbleweed:latest make lifecycle
+   RF_LIFECYCLE_IMAGE=ghcr.io/void-linux/void-glibc:latest make lifecycle
+   ```
+
+   Docker being unavailable is a failure, not a skipped pass.
+
+6. Build and inspect the Python artifacts, then install the wheel into a
+   throwaway location and run `--version`, `plan`, and `verify`:
+
+   ```bash
+   python3 -m build
+   python3 -m zipfile -l dist/ratelforge-*.whl
+   shasum -a 256 dist/*
+   ```
+
+7. Dry-run every type:
 
    ```bash
    for t in full developer apps minimal; do
@@ -272,14 +298,20 @@ Utility conventions:
    done
    ```
 
-6. Confirm the guard is green: `make guard`.
-7. Verify no desktop/login references in code:
+8. Confirm the guard is green: `make guard`.
+9. Verify no desktop/login references in code:
 
    ```bash
    scripts/check-no-desktop-layer.sh
    ```
 
-8. Commit with the version and a summary; tag the release.
+10. Confirm the Bash release version and the experimental Python package version
+    are documented as separate scopes, and that no support or certification
+    claim outruns `docs/COMPATIBILITY.md`.
+
+11. Commit with the version and a summary. Tagging, pushing, publishing, and
+    creating a release require maintainer approval and are not part of a local
+    readiness pass.
 
 ## 10. Recover from a bad install
 

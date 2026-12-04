@@ -50,8 +50,28 @@ done
 # alone because they can collide with OS names (for example "Arch"); the
 # header asks the reporter to review the output before sharing.
 _redact() {
-    local line user="${USER:-}"
+    local line user="${USER:-}" in_private=0
     while IFS= read -r line || [[ -n "$line" ]]; do
+        if [[ $in_private -eq 1 ]]; then
+            printf '<redacted private key material>\n'
+            [[ "$line" == *"PRIVATE KEY-----"* ]] && in_private=0
+            continue
+        fi
+        if [[ "$line" == *"BEGIN "*"PRIVATE KEY-----"* ]]; then
+            printf '<redacted private key material>\n'
+            in_private=1
+            continue
+        fi
+        # Credentials in URLs and common secret assignments never belong in a
+        # report, even one the user is asked to review.
+        line="$(printf '%s' "$line" | sed -E \
+            -e 's#(https?://)[^/@[:space:]]+@#\1<redacted>@#g' \
+            -e 's/([Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd][[:space:]]*[=:][[:space:]]*)[^[:space:]]+/\1<redacted>/g' \
+            -e 's/([Tt][Oo][Kk][Ee][Nn][[:space:]]*[=:][[:space:]]*)[^[:space:]]+/\1<redacted>/g' \
+            -e 's/([Ss][Ee][Cc][Rr][Ee][Tt][[:space:]]*[=:][[:space:]]*)[^[:space:]]+/\1<redacted>/g' \
+            -e 's/([Aa][Pp][Ii][_-]?[Kk][Ee][Yy][[:space:]]*[=:][[:space:]]*)[^[:space:]]+/\1<redacted>/g' \
+            -e 's/([Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn][[:space:]]*:[[:space:]]*)[^[:space:]]+/\1<redacted>/g' \
+            -e 's/([Bb][Ee][Aa][Rr][Ee][Rr][[:space:]]+)[A-Za-z0-9._~+/-]+/\1<redacted>/g')"
         if [[ ${#HOME} -gt 1 ]]; then
             line="${line//"$HOME"/\~}"
         fi
@@ -126,10 +146,15 @@ trap 'rm -f "${_report_tmp:-}" "${_report_tmp:-}.redacted"' EXIT
     fi
 
     if [[ $INCLUDE_LOG -eq 1 ]]; then
-        # ls -t is portable; GNU find's -printf is missing on macOS.
+        # Compare mtimes in the shell: parsing `ls` output breaks on names
+        # that contain newlines, and GNU find's -printf is missing on macOS.
         _latest_log=""
         if [[ -d "$HB_SHARE/logs" ]]; then
-            _latest_log="$(ls -1t "$HB_SHARE"/logs/*.log 2>/dev/null | head -n 1 || true)"
+            while IFS= read -r -d '' _log_candidate; do
+                if [[ -z "$_latest_log" || "$_log_candidate" -nt "$_latest_log" ]]; then
+                    _latest_log="$_log_candidate"
+                fi
+            done < <(find "$HB_SHARE/logs" -maxdepth 1 -type f -name '*.log' -print0 2>/dev/null)
         fi
         if [[ -n "$_latest_log" ]]; then
             printf '[Log tail: %s]\n' "${_latest_log##*/}"

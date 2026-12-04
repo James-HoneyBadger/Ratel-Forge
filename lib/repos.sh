@@ -47,10 +47,13 @@ hb_repo_record() {
         hb_repo_forget "$source_file"
     fi
 
-    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+    if ! printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
         "$publisher" "$url" "$distros" "${fingerprint:--}" "${verification:-none}" \
         "$source_file" "${keyring_file:--}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "ratelforge" \
-        >> "$_HB_REPO_REGISTRY"
+        >> "$_HB_REPO_REGISTRY"; then
+        log_error "Could not write the managed-repository registry"
+        return 1
+    fi
     log_debug "Recorded repository: $publisher ($source_file)"
 }
 

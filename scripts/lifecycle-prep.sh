@@ -14,6 +14,14 @@ if command -v apt-get >/dev/null 2>&1; then
     apt-get install -y -qq --no-install-recommends sudo ca-certificates >/dev/null
 elif command -v dnf >/dev/null 2>&1; then
     dnf install -y -q sudo >/dev/null
+elif command -v zypper >/dev/null 2>&1; then
+    zypper --non-interactive install -y sudo gawk >/dev/null
+elif command -v xbps-install >/dev/null 2>&1; then
+    xbps-install -Syu xbps >/dev/null 2>&1 || true
+    xbps-install -Sy sudo gawk shadow >/dev/null 2>&1 || true
+    for cmd in sudo gawk; do
+        command -v "$cmd" >/dev/null 2>&1 || { printf 'missing required command: %s\n' "$cmd" >&2; exit 1; }
+    done
 elif command -v pacman >/dev/null 2>&1; then
     # Under an emulated architecture pacman's seccomp sandbox cannot start.
     if ! grep -q '^DisableSandbox' /etc/pacman.conf 2>/dev/null; then
@@ -30,6 +38,12 @@ elif command -v pacman >/dev/null 2>&1; then
 else
     printf 'no supported package manager to bootstrap sudo\n' >&2
     exit 1
+fi
+
+# Void's minimal image ships shadow tools but no password database until
+# pwconv runs; sudo's PAM account check fails without /etc/shadow.
+if [[ ! -e /etc/shadow ]] && command -v pwconv >/dev/null 2>&1; then
+    pwconv
 fi
 
 if ! id tester >/dev/null 2>&1; then

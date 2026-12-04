@@ -29,6 +29,7 @@ ACTION_PLANNED = "planned"
 ACTION_EXECUTED = "executed"
 ACTION_FAILED = "failed"
 ACTION_SKIPPED = "skipped"
+ACTION_BLOCKED = "blocked"
 
 
 @dataclass(frozen=True)
@@ -80,6 +81,8 @@ class Inventory:
     package_manager: str | None
     installed: Mapping[str, str]
     os_release: str
+    inventory_ok: bool = True
+    inventory_reason: str = ""
 
     def is_installed(self, name: str) -> bool:
         return name in self.installed
@@ -94,6 +97,8 @@ class Inventory:
             "architecture": self.architecture,
             "package_manager": self.package_manager,
             "installed_count": len(self.installed),
+            "inventory_ok": self.inventory_ok,
+            "inventory_reason": self.inventory_reason,
             "os_release": self.os_release,
         }
 
@@ -206,8 +211,18 @@ class ExecutionReport:
         return [record for record in self.records if record.kind == ACTION_FAILED]
 
     @property
+    def blocked(self) -> list[OperationRecord]:
+        return [
+            record
+            for record in self.records
+            if record.kind in (ACTION_BLOCKED, ACTION_UNAVAILABLE)
+        ]
+
+    @property
     def ok(self) -> bool:
-        return not self.failures
+        # Work that was skipped because this host cannot do it, or because the
+        # user did not authorize it, is not success.
+        return not self.failures and not self.blocked
 
     def to_dict(self) -> dict[str, Any]:
         return {

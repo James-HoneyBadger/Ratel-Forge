@@ -55,6 +55,7 @@ def verify_profiles(
     adapter = adapter if adapter is not None else get_adapter(inventory.family)
     results: list[VerificationResult] = []
     seen: set[str] = set()
+    inventory_reason = inventory.inventory_reason or "installed packages could not be read"
 
     for profile in profiles:
         for capability_id in profile.capabilities:
@@ -76,13 +77,13 @@ def verify_profiles(
                 )
                 continue
 
-            if adapter is None:
+            if not inventory.inventory_ok:
                 results.append(
                     VerificationResult(
                         capability=capability.id,
                         title=capability.title,
                         status=STATUS_UNVERIFIABLE,
-                        reason="no distribution adapter is available",
+                        reason=f"inventory unavailable: {inventory_reason}",
                     )
                 )
                 continue

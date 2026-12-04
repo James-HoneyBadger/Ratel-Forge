@@ -2,8 +2,9 @@
 
 ## Baseline
 
-- Repository revision: `dbe6cef`
-- Release: `3.0.2`
+- Repository revision: working tree based on merge commit `1cd3493`
+- Bash release: `3.0.3` (supported provisioner)
+- Python package: `0.1.0` (experimental planning core, intentionally separate)
 - License: MIT
 - Current implementation: Bash shell scripts and shared libraries
 - Supported distribution families in the repository: Arch, Debian, Fedora, Gentoo, openSUSE, Void, and Slackware
@@ -31,13 +32,28 @@ Completed in this pass:
   untouched managed file from one edited later, even when the marker survives.
 - The uninstaller processes owned manifest entries without broadly deleting utility command names.
 - Lock acquisition is skipped cleanly when `flock` is unavailable.
+- Dry runs create no lock file, checkpoint, log directory, or configuration
+  under `$HOME`; this is asserted by `verify_advanced.sh`.
+- Keyring verification compares only **primary** key fingerprints; a subkey
+  match no longer satisfies a pinned vendor fingerprint.
+- Uninstall re-validates every recorded repository path (regular file, canonical
+  parent, no symlink or `..`) and re-checks the source content against the
+  recorded URL and keyring before deletion.
+- The private `umask 077` no longer leaks through `sudo`; privileged package
+  managers run with `umask 022`, which fixed Fedora 41 falsely reporting every
+  package as unavailable.
+- Completion files and utility commands are backed up and recorded by digest
+  before being overwritten.
 
 ## Verification
 
 - Bash syntax validation passed.
-- `verify_scripts.sh`: 174/174 passed.
-- `verify_advanced.sh`: 58/58 passed.
-- `test_final.sh`: 103/103 passed on macOS with a synthetic inventory for distribution detection.
+- `verify_scripts.sh`: 175/175 passed.
+- `verify_advanced.sh`: 65/65 on macOS (2 gpg tests skipped); 67/67 in a disposable Debian 12 container with gnupg.
+- `test_final.sh`: 104/104 passed on macOS with a synthetic inventory for distribution detection.
+- Python unit tests: 55/55 passed on Python 3.9, 3.13, and 3.15.
+- `make lint`: syntax, ShellCheck (no findings), desktop-layer guard, and Python
+  syntax all passed on macOS with ShellCheck 0.11.0.
 - Dry runs completed on macOS for all seven provisioners, both `minimal` and `full` (14 runs). This validates control flow only, not real Linux provisioning.
 - Fingerprint verification of real key material is exercised on Linux CI, where `gpg` is available; the local macOS host skips that one assertion and reports it.
 
@@ -52,8 +68,19 @@ Started and tested:
 - Execution is dry-run by default; consequential capabilities need
   `--allow-authorization <capability>`.
 - Package availability is probed on Debian; other families report it as unknown.
-- 35 unit tests cover catalog validation, profile composition and cycles,
-  inventory parsing, planner behaviour, executor blocking/failure paths, and CLI output.
+- 55 unit tests cover catalog validation, profile composition and cycles,
+  inventory parsing (including dpkg residual/architecture and Void package
+  versions), planner overlap/authorization behaviour, executor blocking and
+  failure paths, read-only verification, and CLI output.
+- `ratelforge verify` exposes truthful `satisfied` / `missing` / `unverifiable`
+  outcomes without changing the system.
+- A failed package inventory is distinct from an empty one; it makes planning
+  treat packages as missing and verification report `unverifiable`.
+- An overlapping capability whose packages are already covered by an earlier
+  action is reported as `planned`, never `satisfied`.
+- An unauthorized consequential capability no longer triggers a metadata sync.
+- `apply --yes` refuses synthetic os-release input, an unsupported family, a
+  missing package manager, or an unreadable inventory.
 - CI runs the tests on Python 3.9 and 3.13.
 
 The Python core is not yet wired into `install.sh` and has not been run against
@@ -102,6 +129,13 @@ non-root user with passwordless sudo (`scripts/lifecycle-check.sh`):
 |---------|-----------------|
 | `minimal` | install -> verify metadata and binaries -> second run duplicates nothing -> report is redacted -> user edit preserved -> uninstall removes its own files |
 | `developer` | the same, plus pip, pipx, node, npm, and the pinned TypeScript install |
+| `apps` | the same lifecycle with Snap and Flatpak package installation; no GUI was launched |
+
+The same lifecycle also passed on **Ubuntu 24.04** for `minimal` and
+`developer`, on **Fedora 41** for `minimal` and `developer`, on
+**openSUSE Tumbleweed** and **Void glibc** for `minimal`, and on Debian 12 for
+`apps` and `full`, all on 2026-12-04. The `apps` and `full` runs installed GUI
+packages but did not launch a graphical session.
 
 Four real defects were found and fixed by this exercise: PEP 668 pip installs,
 a virtual package (`mysql-client`) aborting the package batch, batch failures
@@ -110,9 +144,6 @@ install. Regression tests for each live in `verify_advanced.sh`.
 
 Reproduce with `make lifecycle` and `RF_PROFILE=developer make lifecycle`.
 The container cannot run systemd, so Docker service startup is not verified.
-
-The same lifecycle also passes on `fedora:41` for `minimal` and `developer`
-(`RF_LIFECYCLE_IMAGE=fedora:41 RF_PROFILE=developer make lifecycle`).
 
 Arch has no local evidence: the official image publishes no arm64 build, and an
 emulated x86-64 run could not synchronise `pacman` reliably. An Arch lifecycle
@@ -159,9 +190,14 @@ The existing Bash implementation remains the supported implementation for stabil
 - No complete real plan/replay engine exists yet.
 - Distribution support status remains best-effort until end-to-end provisioning is tested in disposable environments.
 - NodeSource and VS Code do not publish signing-key fingerprints in their install documentation, so those repositories are skipped unless a fingerprint is supplied. Their packages still come from distribution repositories when available.
-- The Python core has real execution evidence on Debian 12 in a container, but
-  not on other families and not for configuration management. It does not
-  replace the Bash provisioner yet.
+- The Python core has real execution evidence on Debian 12 in a container
+  (`make integration`, including the new `verify` command), but not on other
+  families and not for configuration management. It does not replace the Bash
+  provisioner yet.
+- Arch, Gentoo, and Slackware still have no local end-to-end evidence. The
+  official Arch image has no arm64 build, Slackware exposes no arm64 manifest,
+  and a Gentoo `emerge` lifecycle was out of scope. openSUSE and Void were
+  exercised only at the `minimal` profile.
 - A formal release has not been created.
 
 ## Next priorities

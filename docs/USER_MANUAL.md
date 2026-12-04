@@ -479,15 +479,24 @@ created and tells you what it left behind.
 ## 18. Security notes
 
 - No `eval`, no `curl | bash`, and no unquoted command construction
-- Signed-by key imports over HTTPS; downloads are rejected when empty
+- Signed-by key imports over HTTPS; downloads are rejected when empty, and
+  a redirect to plain HTTP is refused
+- Repository keys are accepted only when the **primary** key fingerprint is
+  pinned; a matching subkey is not enough, and unpinned keys are skipped unless
+  explicitly waived
 - Optional SHA-256 enforcement with `HONEY_BADGER_REQUIRE_CHECKSUMS=1`
 - Every privileged operation goes through a single sudo wrapper that honours
-  dry-run
+  dry-run; a dry run creates no lock file, checkpoint, log, or configuration
+  under your home directory
+- Uninstall re-validates every recorded repository path and its content before
+  removing anything; symlinks, `..` traversal, and user-edited sources are left
+  alone
 - Adding your user to the `docker` group grants root-equivalent privileges; the
   installer says so before doing it
 - Config files accept only whitelisted keys and reject command substitution
-- The report redacts your home directory and user name, but you should still
-  review it before sharing
+- The report redacts your home directory, user name, URL credentials, common
+  secret assignments, and private-key blocks, but you should still review it
+  before sharing
 
 ## 19. FAQ
 
@@ -513,3 +522,15 @@ continues; the log names the package. Fix the manifest and re-run.
 
 **How do I report a bug?** Run `honey-badger-report`, review it, and attach it to
 the issue.
+
+**What is the `ratelforge` Python package?** An experimental planning core that
+can inspect, plan, verify, and (with explicit approval) apply package work. It
+is not wired into `install.sh` and is not the supported provisioning path. See
+[Planning core](../README.md#planning-core-python).
+
+**Why does Fedora warn that `wget` is unavailable?** Fedora 41 no longer
+publishes a package named `wget`; the command is provided by `wget2-wget`. The
+provisioner warns and continues because `curl` covers the same capability.
+
+**Does a dry run change anything?** No. A dry run writes no files under your
+home directory and executes no privileged command.

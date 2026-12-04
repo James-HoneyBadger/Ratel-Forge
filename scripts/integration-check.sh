@@ -12,12 +12,12 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 image="${1:-${RF_TEST_IMAGE:-python:3.12-slim-bookworm}}"
 
 if ! command -v docker >/dev/null 2>&1; then
-    printf 'docker is required for integration checks; skipping\n' >&2
-    exit 0
+    printf 'docker is required for integration checks\n' >&2
+    exit 1
 fi
 if ! docker info >/dev/null 2>&1; then
-    printf 'docker daemon is not running; skipping integration checks\n' >&2
-    exit 0
+    printf 'docker daemon is not running\n' >&2
+    exit 1
 fi
 
 printf 'Running the planning-core vertical slice in %s\n' "$image"

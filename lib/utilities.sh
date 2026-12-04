@@ -105,7 +105,7 @@ ENDPM
     components="$(hb_effective_components)"
     cat > "$share_dir/install-info" << ENDINFO
 # Ratel Forge install metadata — generated $(date -u +%Y-%m-%dT%H:%M:%SZ)
-HONEY_BADGER_VERSION="${HONEY_BADGER_VERSION:-3.0.2}"
+HONEY_BADGER_VERSION="${HONEY_BADGER_VERSION:-3.0.3}"
 HONEY_BADGER_CODENAME="${HONEY_BADGER_CODENAME:-Fearless}"
 HONEY_BADGER_INSTALL_TYPE="${HONEY_BADGER_INSTALL_TYPE:-full}"
 HONEY_BADGER_COMPONENTS="${components}"
@@ -119,6 +119,9 @@ ENDINFO
     for utility in info update install report doctor uninstall; do
         local src="$HONEY_BADGER_ROOT/assets/honey-badger-$utility"
         if [[ -f "$src" ]]; then
+            # Preserve a pre-existing command with the same name so uninstall
+            # can put it back instead of silently deleting the user's file.
+            hb_backup_file "$bin_dir/honey-badger-$utility"
             install -m 755 "$src" "$bin_dir/honey-badger-$utility"
             hb_rollback_add_file "$bin_dir/honey-badger-$utility"
         else
@@ -137,8 +140,10 @@ ENDINFO
     completion_dir="${BASH_COMPLETION_USER_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/bash-completion}/completions"
     if [[ -f "$HONEY_BADGER_ROOT/completions/honey-badger.bash" ]]; then
         mkdir -p "$completion_dir"
+        hb_backup_file "$completion_dir/honey-badger"
         install -m 644 "$HONEY_BADGER_ROOT/completions/honey-badger.bash" \
             "$completion_dir/honey-badger"
+        hb_rollback_add_file "$completion_dir/honey-badger"
     fi
 
     hb_json_add_config "~/.local/bin/honey-badger-*"
@@ -151,13 +156,16 @@ show_post_install() {
     [[ "${_HB_POST_INSTALL_SHOWN:-0}" == "1" ]] && return 0
     _HB_POST_INSTALL_SHOWN=1
     local install_type="${HONEY_BADGER_INSTALL_TYPE:-full}"
-    local version="${HONEY_BADGER_VERSION:-3.0.2}"
+    local version="${HONEY_BADGER_VERSION:-3.0.3}"
     local codename="${HONEY_BADGER_CODENAME:-}"
+    # A preview must not claim the machine was provisioned.
+    local completion="installation complete"
+    [[ "${HONEY_BADGER_DRY_RUN:-0}" == "1" ]] && completion="dry run complete"
 
     printf '\n'
     hb_rule
     printf '  %b%s%b %b%s%b\n' "$HB_OK" "$_HB_G_OK" "$NC" "${BOLD}${HB_OK}" \
-        "Ratel Forge ${version}${codename:+ \"$codename\"} installation complete" "$NC"
+        "Ratel Forge ${version}${codename:+ \"$codename\"} ${completion}" "$NC"
     hb_rule
 
     hb_section "Next steps"

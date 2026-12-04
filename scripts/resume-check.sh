@@ -8,12 +8,12 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 image="${1:-${RF_LIFECYCLE_IMAGE:-debian:12}}"
 
 if ! command -v docker >/dev/null 2>&1; then
-    printf 'docker is required for the resume check; skipping\n' >&2
-    exit 0
+    printf 'docker is required for the resume check\n' >&2
+    exit 1
 fi
 if ! docker info >/dev/null 2>&1; then
-    printf 'docker daemon is not running; skipping resume check\n' >&2
-    exit 0
+    printf 'docker daemon is not running\n' >&2
+    exit 1
 fi
 
 printf 'Running the interrupted-run recovery check in %s\n' "$image"
@@ -28,4 +28,10 @@ docker run --rm \
     -v "$PWD":/forge:ro \
     -w /forge \
     "$image" \
-    bash scripts/lifecycle-prep.sh
+    sh -c 'if ! command -v bash >/dev/null 2>&1; then
+        if command -v xbps-install >/dev/null 2>&1; then
+            xbps-install -Syu xbps >/dev/null 2>&1 || true
+            xbps-install -Sy bash >/dev/null 2>&1 || true
+        fi
+    fi
+    exec bash scripts/lifecycle-prep.sh' 

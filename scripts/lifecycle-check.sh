@@ -13,12 +13,12 @@ image="${1:-${RF_LIFECYCLE_IMAGE:-debian:12}}"
 profile="${RF_PROFILE:-minimal}"
 
 if ! command -v docker >/dev/null 2>&1; then
-    printf 'docker is required for the lifecycle check; skipping\n' >&2
-    exit 0
+    printf 'docker is required for the lifecycle check\n' >&2
+    exit 1
 fi
 if ! docker info >/dev/null 2>&1; then
-    printf 'docker daemon is not running; skipping lifecycle check\n' >&2
-    exit 0
+    printf 'docker daemon is not running\n' >&2
+    exit 1
 fi
 
 printf 'Running the installer lifecycle (%s) in %s\n' "$profile" "$image"
@@ -33,4 +33,10 @@ docker run --rm \
     -v "$PWD":/forge:ro \
     -w /forge \
     "$image" \
-    bash scripts/lifecycle-prep.sh
+    sh -c 'if ! command -v bash >/dev/null 2>&1; then
+        if command -v xbps-install >/dev/null 2>&1; then
+            xbps-install -Syu xbps >/dev/null 2>&1 || true
+            xbps-install -Sy bash >/dev/null 2>&1 || true
+        fi
+    fi
+    exec bash scripts/lifecycle-prep.sh' 

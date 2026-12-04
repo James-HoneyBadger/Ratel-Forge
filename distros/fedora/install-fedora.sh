@@ -22,6 +22,7 @@ show_banner() {
 # ── System check ─────────────────────────────────────────────────────────────
 check_fedora_system() {
     if [[ -f /etc/os-release ]]; then
+        # shellcheck source=/dev/null
         source /etc/os-release
         log_info "Detected: ${PRETTY_NAME:-Fedora}"
     fi
@@ -120,7 +121,10 @@ setup_dev_fedora() {
     hb_next_step "Installing Fedora development group..."
     local pm
     pm="$(get_pm)"
-    hb_sudo "$pm" groupinstall -y "Development Tools" 2>/dev/null || true
+    hb_sudo "$pm" groupinstall -y "Development Tools" 2>/dev/null || {
+        log_warning "The 'Development Tools' group could not be installed; continuing with the declared packages"
+        hb_json_add_error "Fedora Development Tools group install failed"
+    }
     setup_development_environment
 }
 
@@ -167,4 +171,6 @@ main() {
     show_post_install
 }
 
-main "$@"
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+    main "$@"
+fi

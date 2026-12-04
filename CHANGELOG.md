@@ -5,6 +5,64 @@ All notable changes to Ratel (formerly Honey Badger OS) are documented in this f
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.0.3] - 2026-12-04
+
+### Fixed
+- **A dry run wrote state under the user's home directory.** Lock acquisition
+  and checkpoint saving now no-op in dry-run mode, and the completion banner
+  says "dry run complete" instead of "installation complete".
+- **Signing-key verification accepted any fingerprint in a key file**, including
+  subkeys. Only the primary key fingerprint satisfies a pinned vendor value.
+- **Uninstall trusted arbitrary paths from the user-writable repository
+  registry.** Paths are canonicalised, symlinks and `..` traversal outside
+  `/etc/apt/sources.list.d` are rejected, and the source content is re-checked
+  against the recorded URL and keyring before deletion. Keyring paths receive
+  the same treatment.
+- **Uninstall removed `~/.config/ratel` and `~/.nano` wholesale.** It now
+  removes only managed fragment files and empty directories, preserving
+  unrelated user content.
+- **The installer's private `umask 077` leaked through `sudo`.** dnf5 wrote
+  `/usr/lib/sysimage/libdnf5/packages.toml` as `0600`, so every later
+  unprivileged `dnf info` failed and Fedora treated every package as
+  unavailable. Privileged commands now run with `umask 022`.
+- **The Python planner marked overlapping capabilities `satisfied`** when an
+  earlier action had merely planned the same package, and inserted a metadata
+  sync for an unauthorized capability. Covered work is now `planned`; sync is
+  only planned for authorized installs.
+- **Inventory failures looked like empty machines.** Debian residual dpkg
+  entries are excluded, architecture-qualified names are visible under their
+  bare name, Void package/version parsing is corrected, and Gentoo/Slackware
+  inventory is explicitly unsupported.
+- **`ratelforge apply --yes` accepted synthetic `--os-release` input** and could
+  execute against a host it did not describe. Real apply now requires the live
+  `/etc/os-release`, a supported family, a detected package manager, and a
+  readable inventory.
+- **OpenSUSE added Packman without authorization** and silently ignored refresh
+  failures. It now requires `--allow-third-party-repos` and reports failures.
+- **Several required actions were silently ignored** (`Development Tools`,
+  `devel_basis`, Gentoo world update, Slackware upgrades/disk sets, service
+  enablement, repository-registry writes). They now warn and record an error.
+
+### Added
+- `ratelforge verify --profile <id>`: read-only `satisfied` / `missing` /
+  `unverifiable` results with `--json` and a non-zero exit unless every
+  capability is confirmed.
+- Regression tests for dry-run home isolation, primary-only fingerprints,
+  registry path/content validation, overlapping capabilities, unauthorized
+  sync, inventory failures, and the verify command.
+- Ubuntu 24.04 lifecycle evidence for `minimal` and `developer`.
+
+### Changed
+- Container checks now fail when Docker is unavailable instead of exiting 0 as
+  a skipped pass. The lifecycle harness supports zypper/xbps images and
+  bootstraps bash, `gawk`, `sudo`, and `pwconv` where a minimal image lacks
+  them.
+- openSUSE Tumbleweed and Void glibc completed the `minimal` lifecycle;
+  Debian 12 completed `apps` and `full` as well.
+- The report redacts URL credentials, common secret assignments, and private-key
+  blocks, and selects the latest log without parsing `ls` output.
+- `wget` fallback downloads refuse plain HTTP and redirects.
+
 ## [3.0.2] - 2026-10-26
 
 ### Fixed

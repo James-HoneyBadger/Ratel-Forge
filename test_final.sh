@@ -152,6 +152,19 @@ test_dry_run() {
     else
         log_fail "hb_sudo did not indicate dry-run"
     fi
+
+    log_test "hb_sudo dry-run drains piped stdin without hanging"
+    rm -f /tmp/hb-stdin-dry-run-test
+    if timeout 10 bash -c '
+        export HONEY_BADGER_ROOT="'"$SCRIPT_DIR"'"
+        export HONEY_BADGER_DRY_RUN=1
+        source "'"$SCRIPT_DIR"'/lib/common.sh"
+        printf "payload" | hb_sudo tee /tmp/hb-stdin-dry-run-test
+    ' >/dev/null 2>&1 && [[ ! -e /tmp/hb-stdin-dry-run-test ]]; then
+        log_pass "Piped dry-run sudo returns immediately and writes nothing"
+    else
+        log_fail "hb_sudo dry-run hung on piped stdin or wrote its destination"
+    fi
 }
 
 # ── Test 5: ensure_bashrc_line idempotency ─────────────────────────────────
@@ -335,7 +348,6 @@ test_checkpoint() {
     # Run in fresh bash to avoid readonly var conflicts
     result=$(bash -c '
         export HONEY_BADGER_ROOT="'"$SCRIPT_DIR"'"
-        export HONEY_BADGER_DRY_RUN=1
         export HOME="'"$tmp_dir"'"
         source "'"$SCRIPT_DIR"'/lib/common.sh"
         hb_set_total_steps 5
@@ -1170,7 +1182,7 @@ test_support_evidence() {
 
     tmp_dir=$(mktemp -d)
     osr="$tmp_dir/os-release"
-    printf 'ID=fedora\nVERSION_ID=40\nPRETTY_NAME="Fedora 40"\n' > "$osr"
+    printf 'ID=gentoo\nVERSION_ID=2.17\nPRETTY_NAME="Gentoo"\n' > "$osr"
     log_test "An unverified family is announced as experimental"
     out=$(HOME="$tmp_dir" HONEY_BADGER_OS_RELEASE="$osr" timeout 60 \
         bash "$SCRIPT_DIR/install.sh" --check --type minimal --no-color 2>&1 || true)
@@ -1180,14 +1192,18 @@ test_support_evidence() {
         log_fail "No evidence warning for an unverified family"
     fi
 
-    log_test "The tested family is not labelled experimental"
-    printf 'ID=debian\nID_LIKE=debian\nVERSION_ID="12"\n' > "$osr"
-    out=$(HOME="$tmp_dir" HONEY_BADGER_OS_RELEASE="$osr" timeout 60 \
-        bash "$SCRIPT_DIR/install.sh" --check --type minimal --no-color 2>&1 || true)
-    if [[ "$out" != *"is experimental"* ]]; then
-        log_pass "Debian is not flagged as experimental"
+    log_test "The tested families are not labelled experimental"
+    local tested_family tested_ok=1
+    for tested_family in debian fedora opensuse void; do
+        printf 'ID=%s\nID_LIKE=%s\nVERSION_ID="12"\n' "$tested_family" "$tested_family" > "$osr"
+        out=$(HOME="$tmp_dir" HONEY_BADGER_OS_RELEASE="$osr" timeout 60 \
+            bash "$SCRIPT_DIR/install.sh" --check --type minimal --no-color 2>&1 || true)
+        [[ "$out" == *"is experimental"* ]] && tested_ok=0
+    done
+    if [[ $tested_ok -eq 1 ]]; then
+        log_pass "Families with recorded lifecycle evidence are not flagged"
     else
-        log_fail "Debian was incorrectly flagged as experimental"
+        log_fail "A family with recorded lifecycle evidence was flagged as experimental"
     fi
 
     log_test "The compatibility document exists and lists every family"

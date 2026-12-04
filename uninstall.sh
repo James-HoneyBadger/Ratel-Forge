@@ -92,6 +92,7 @@ file_digest() {
 
 do_remove() {
     local target="$1"
+    [[ -n "$target" && "$target" != "/" ]] || return 1
     if [[ -e "$target" || -L "$target" ]]; then
         if [[ $DRY_RUN -eq 1 ]]; then
             log_info "Would remove: $target"
@@ -103,6 +104,52 @@ do_remove() {
     fi
 }
 
+# A privileged path from the registry is only actionable when it is a regular
+# file whose real parent is the expected directory. This rejects symlinks and
+# ".." traversal planted in a user-writable registry.
+_path_under() {
+    local path="$1" parent="$2" resolved
+    [[ -f "$path" && ! -L "$path" ]] || return 1
+    resolved="$(cd -P "$(dirname "$path")" 2>/dev/null && pwd -P)" || return 1
+    [[ "$resolved" == "$parent" && "${path##*/}" != *[!A-Za-z0-9._-]* ]]
+}
+
+# Re-prove ownership from content: one active legacy line whose URL field and
+# signed-by option match the recorded values exactly.
+_source_matches_record() {
+    local file="$1" url="$2" keyring="$3"
+    awk -v url="$url" -v key="$keyring" '
+        BEGIN {
+            nkey = split(key, keyparts, "/")
+            keybase = keyparts[nkey]
+        }
+        /^[[:space:]]*($|#)/ { next }
+        {
+            count++
+            if (count > 1 || $1 != "deb") bad = 1
+            url_found = 0
+            key_found = 0
+            for (i = 2; i <= NF; i++) {
+                token = $i
+                gsub(/^\[/, "", token)
+                gsub(/\]$/, "", token)
+                n = split(token, parts, ",")
+                for (j = 1; j <= n; j++) {
+                    if (parts[j] == url) url_found = 1
+                    if (parts[j] == "signed-by=" key) {
+                        key_found = 1
+                    } else if (index(parts[j], "signed-by=") == 1) {
+                        nval = split(substr(parts[j], 11), valparts, "/")
+                        if (nval > 0 && valparts[nval] == keybase) key_found = 1
+                    }
+                }
+            }
+            if (!url_found || !key_found) bad = 1
+        }
+        END { exit !(count == 1 && !bad) }
+    ' "$file"
+}
+
 # Restore a pre-install backup only while the installed file is still ours.
 # A file edited after installation is preserved, and the backup is left next
 # to it so nothing the user wrote can be lost.
@@ -110,6 +157,11 @@ do_remove() {
 #   authoritative, because a marker survives edits while content does not.
 do_restore_or_remove() {
     local target="$1" expected="${2:-}"
+    # Manifest entries are files. Never recurse into a directory because a
+    # stale or hand-edited entry names one.
+    if [[ ! -f "$target" && ! -L "$target" ]]; then
+        return 0
+    fi
     if [[ -n "$expected" && "$expected" != "-" && -f "$target" ]]; then
         local actual
         actual="$(file_digest "$target")"
@@ -188,12 +240,29 @@ clean_bashrc() {
     if [[ $DRY_RUN -eq 1 ]]; then
         log_info "Would remove from .bashrc: $label"
     else
+        local tmp
+        tmp="$(mktemp "${HOME}/.bashrc.hb.XXXXXX" 2>/dev/null)" || {
+            log_warning "Could not create a temporary file to clean ~/.bashrc"
+            return 0
+        }
+        local rc=0
         if [[ "$mode" == "regex" ]]; then
-            sed -E "\\|$pattern|d" "$HOME/.bashrc" > "$HOME/.bashrc.tmp" || true
+            grep -Ev "$pattern" "$HOME/.bashrc" > "$tmp" || rc=$?
         else
-            grep -Fxv "$pattern" "$HOME/.bashrc" > "$HOME/.bashrc.tmp" || true
+            grep -Fxv "$pattern" "$HOME/.bashrc" > "$tmp" || rc=$?
         fi
-        mv "$HOME/.bashrc.tmp" "$HOME/.bashrc"
+        # grep exits 1 when no lines are left, which is the intended outcome.
+        if [[ $rc -gt 1 ]]; then
+            log_warning "Could not read ~/.bashrc; leaving it unchanged"
+            rm -f "$tmp"
+            return 0
+        fi
+        chmod --reference="$HOME/.bashrc" "$tmp" 2>/dev/null || chmod 0644 "$tmp"
+        if ! mv -f "$tmp" "$HOME/.bashrc"; then
+            rm -f "$tmp"
+            log_warning "Could not update ~/.bashrc"
+            return 0
+        fi
         log_success "Removed from .bashrc: $label"
     fi
     removed=$((removed + 1))
@@ -244,9 +313,10 @@ if [[ -f "$MANIFEST" ]]; then
                 group="${group%%:*}"
                 if [[ $DRY_RUN -eq 1 ]]; then
                     log_info "Would remove user $user from group $group"
-                else
-                    sudo gpasswd -d "$user" "$group" 2>/dev/null || true
+                elif sudo gpasswd -d "$user" "$group" 2>/dev/null; then
                     log_success "Removed $user from group $group"
+                else
+                    log_warning "Could not remove $user from group $group"
                 fi
                 removed=$((removed + 1))
                 ;;
@@ -268,14 +338,33 @@ for legacy in "$HOME/.nanorc" "$HOME/.inputrc" "$HOME/.editorconfig" \
         do_restore_or_remove "$legacy"
     fi
 done
-do_remove "$HOME/.config/ratel"
+# Only the fragments directory is ours. Remove known fragment files through
+# the manifest/legacy checks, then the directory itself only when empty.
+if [[ -d "$HOME/.config/ratel/shell" ]]; then
+    for fragment in 00-env.sh 10-aliases.sh 20-tools.sh; do
+        if [[ -z "${HANDLED[$HOME/.config/ratel/shell/$fragment]:-}" ]]; then
+            do_remove_if_managed "$HOME/.config/ratel/shell/$fragment"
+        fi
+    done
+    rmdir "$HOME/.config/ratel/shell" 2>/dev/null || true
+fi
+rmdir "$HOME/.config/ratel" 2>/dev/null || true
+# Nano's backup directory is removed only while empty; user snippets survive.
+rmdir "$HOME/.nano/backups" 2>/dev/null || true
+rmdir "$HOME/.nano" 2>/dev/null || true
 if [[ -z "${HANDLED[$HOME/.config/git/ignore]:-}" ]]; then
     do_remove_if_managed "$HOME/.config/git/ignore"
 fi
 
 # ── Remove shell completion ─────────────────────────────────────────────────
 log_info "Checking shell completion..."
-do_remove "${BASH_COMPLETION_USER_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/bash-completion}/completions/honey-badger"
+completion="${BASH_COMPLETION_USER_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/bash-completion}/completions/honey-badger"
+if [[ -z "${HANDLED[$completion]:-}" && -f "$completion" ]] &&
+   grep -q 'honey-badger' "$completion" 2>/dev/null; then
+    do_remove "$completion"
+elif [[ -n "${HANDLED[$completion]:-}" ]]; then
+    : # handled from its recorded digest above
+fi
 
 # ── Remove managed third-party repositories ────────────────────────────────
 # Only repositories recorded with owner=ratelforge are touched, and a keyring
@@ -289,16 +378,26 @@ if [[ -f "$REPO_REGISTRY" ]]; then
         [[ "$_owner" == "ratelforge" ]] || continue
 
         case "$source_file" in
-            /etc/apt/*)
-                if [[ -f "$source_file" ]]; then
-                    if [[ $DRY_RUN -eq 1 ]]; then
-                        log_info "Would remove repository source: $source_file ($publisher)"
-                    else
-                        sudo rm -f "$source_file" 2>/dev/null || true
-                        log_success "Removed repository source: $source_file ($publisher)"
-                    fi
-                    removed=$((removed + 1))
+            /etc/apt/sources.list.d/*.list)
+                [[ -f "$source_file" ]] || continue
+                if ! _path_under "$source_file" /etc/apt/sources.list.d; then
+                    log_warning "Leaving unsafe repository path: $source_file"
+                    continue
                 fi
+                if [[ "$keyring_file" != "-" ]] &&
+                   ! _source_matches_record "$source_file" "$url" "$keyring_file"; then
+                    log_warning "Leaving $source_file (content no longer matches the registry record)"
+                    continue
+                fi
+                if [[ $DRY_RUN -eq 1 ]]; then
+                    log_info "Would remove repository source: $source_file ($publisher)"
+                elif sudo rm -f -- "$source_file" 2>/dev/null; then
+                    log_success "Removed repository source: $source_file ($publisher)"
+                else
+                    log_warning "Could not remove repository source: $source_file"
+                    continue
+                fi
+                removed=$((removed + 1))
                 ;;
             *)
                 log_warning "Leaving unmanaged repository path: $source_file"
@@ -309,15 +408,26 @@ if [[ -f "$REPO_REGISTRY" ]]; then
         case "$keyring_file" in
             /etc/apt/keyrings/*|/usr/share/keyrings/*)
                 [[ -f "$keyring_file" ]] || continue
+                keyring_parent=""
+                case "$keyring_file" in
+                    /etc/apt/keyrings/*)   keyring_parent=/etc/apt/keyrings ;;
+                    *)                     keyring_parent=/usr/share/keyrings ;;
+                esac
+                if ! _path_under "$keyring_file" "$keyring_parent"; then
+                    log_warning "Leaving unsafe keyring path: $keyring_file"
+                    continue
+                fi
                 if grep -RqsF "$keyring_file" /etc/apt/sources.list /etc/apt/sources.list.d 2>/dev/null; then
                     log_info "Keeping $keyring_file (still used by another source)"
                     continue
                 fi
                 if [[ $DRY_RUN -eq 1 ]]; then
                     log_info "Would remove keyring: $keyring_file"
-                else
-                    sudo rm -f "$keyring_file" 2>/dev/null || true
+                elif sudo rm -f -- "$keyring_file" 2>/dev/null; then
                     log_success "Removed keyring: $keyring_file"
+                else
+                    log_warning "Could not remove keyring: $keyring_file"
+                    continue
                 fi
                 removed=$((removed + 1))
                 ;;

@@ -6,7 +6,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from ratelforge.inventory import collect, detect_family, parse_os_release
+from ratelforge.inventory import (
+    collect,
+    detect_family,
+    parse_os_release,
+    read_installed,
+)
 
 DEBIAN_RELEASE = """\
 PRETTY_NAME="Debian GNU/Linux 12 (bookworm)"
@@ -46,7 +51,7 @@ class CollectTests(unittest.TestCase):
     def test_collects_synthetic_debian_inventory(self) -> None:
         def runner(argv):
             if argv[0] == "dpkg-query":
-                return 0, "git\t1:2.39.2\ncurl\t7.88.1\n"
+                return 0, "git\t1:2.39.2\tii \ncurl\t7.88.1\tii \n"
             return 1, ""
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -66,6 +71,52 @@ class CollectTests(unittest.TestCase):
         self.assertEqual(inventory.package_manager, "apt-get")
         self.assertTrue(inventory.is_installed("git"))
         self.assertFalse(inventory.is_installed("nodejs"))
+
+    def test_debian_inventory_ignores_residual_entries_and_strips_arch(self) -> None:
+        def runner(argv):
+            return 0, (
+                "git\t1:2.39.2\tii \n"
+                "libc6:amd64\t2.36-9\tii \n"
+                "removed-package\t1.0\trc \n"
+                "half-installed\t2.0\tiU \n"
+            )
+
+        packages, ok, reason = read_installed("debian", runner)
+        self.assertTrue(ok)
+        self.assertEqual(reason, "")
+        self.assertTrue(packages["git"].startswith("1:"))
+        # Architecture-qualified names are also visible under their bare name.
+        self.assertEqual(packages["libc6"], "2.36-9")
+        self.assertEqual(packages["libc6:amd64"], "2.36-9")
+        self.assertNotIn("removed-package", packages)
+        self.assertNotIn("half-installed", packages)
+
+    def test_failed_debian_query_is_reported_not_silently_empty(self) -> None:
+        packages, ok, reason = read_installed("debian", lambda argv: (1, ""))
+        self.assertEqual(packages, {})
+        self.assertFalse(ok)
+        self.assertIn("dpkg-query", reason)
+
+    def test_void_package_and_version_are_one_field(self) -> None:
+        def runner(argv):
+            self.assertEqual(argv[0], "xbps-query")
+            return 0, (
+                "ii bash-5.2.015_1 The GNU Bourne Again Shell\n"
+                "ii python3-3.12.1_1 Python interpreter\n"
+                "un python-2.7_1 removed\n"
+            )
+
+        packages, ok, _ = read_installed("void", runner)
+        self.assertTrue(ok)
+        self.assertEqual(packages["bash"], "5.2.015_1")
+        self.assertEqual(packages["python3"], "3.12.1_1")
+        self.assertNotIn("un", packages)
+
+    def test_unimplemented_family_inventory_is_explicit(self) -> None:
+        packages, ok, reason = read_installed("gentoo", lambda argv: (0, ""))
+        self.assertEqual(packages, {})
+        self.assertFalse(ok)
+        self.assertIn("gentoo", reason)
 
     def test_missing_os_release_is_not_fatal(self) -> None:
         inventory = collect(

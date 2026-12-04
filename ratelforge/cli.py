@@ -16,6 +16,14 @@ from .inventory import collect
 from .models import ExecutionReport, Plan
 from .planner import PlanOptions, build_plan
 from .profiles import load_profiles, resolve_profiles
+from .verify import (
+    STATUS_MISSING,
+    STATUS_SATISFIED,
+    STATUS_UNVERIFIABLE,
+    VerificationResult,
+    all_satisfied,
+    verify_profiles,
+)
 
 _EXIT_OK = 0
 _EXIT_FAILURE = 1
@@ -33,6 +41,13 @@ def _build_parser() -> argparse.ArgumentParser:
     inspect = subparsers.add_parser("inspect", help="Describe the current environment")
     inspect.add_argument("--os-release", default="/etc/os-release", help="Synthetic os-release (testing)")
     inspect.add_argument("--json", action="store_true", help="Machine-readable output")
+
+    verify = subparsers.add_parser(
+        "verify", help="Check selected profiles against installed packages (read-only)"
+    )
+    verify.add_argument("--profile", action="append", default=[], metavar="ID", help="Profile id (repeatable)")
+    verify.add_argument("--os-release", default="/etc/os-release", help="Synthetic os-release (testing)")
+    verify.add_argument("--json", action="store_true", help="Machine-readable output")
 
     for name, description in (
         ("plan", "Resolve profiles and print the provisioning plan"),
@@ -90,15 +105,47 @@ def _print_report(report: ExecutionReport) -> None:
     for record in report.records:
         print(_action_line(record))
     print("")
-    print("  Result         " + ("ok" if report.ok else "failed"))
+    if report.ok:
+        outcome = "ok"
+    elif report.failures:
+        outcome = "failed"
+    else:
+        outcome = "incomplete (blocked or unavailable work remains)"
+    print("  Result         " + outcome)
 
 
-def _load_inputs(args):
-    catalog = load_catalog()
-    profiles = load_profiles()
-    selected = resolve_profiles(profiles, args.profile, catalog)
-    inventory = collect(args.os_release)
-    return catalog, selected, inventory
+def _print_verification(results: Sequence[VerificationResult]) -> None:
+    print("Ratel Forge verification")
+    for result in results:
+        if result.status == STATUS_MISSING:
+            detail = ", ".join(result.missing)
+        elif result.status == STATUS_UNVERIFIABLE:
+            detail = result.reason
+        else:
+            detail = ", ".join(result.present)
+        print(f"  {result.status:<13} {result.capability:<24} {detail}".rstrip())
+
+    counts = {
+        status: sum(1 for result in results if result.status == status)
+        for status in (STATUS_SATISFIED, STATUS_MISSING, STATUS_UNVERIFIABLE)
+    }
+    print("")
+    print(
+        "  Result         "
+        f"{counts[STATUS_SATISFIED]} satisfied, "
+        f"{counts[STATUS_MISSING]} missing, "
+        f"{counts[STATUS_UNVERIFIABLE]} unverifiable"
+    )
+
+
+def _is_live_os_release(path: str) -> bool:
+    """Real apply may only target the running system's own os-release."""
+
+    try:
+        return Path(path).resolve() == Path("/etc/os-release").resolve()
+    except OSError:
+        return False
+
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -117,7 +164,61 @@ def main(argv: Sequence[str] | None = None) -> int:
         if not args.profile:
             parser.error("at least one --profile is required")
 
-        catalog, selected, inventory = _load_inputs(args)
+        catalog = load_catalog()
+
+        if getattr(args, "allow_authorization", None):
+            unknown = sorted(set(args.allow_authorization) - set(catalog))
+            if unknown:
+                print(
+                    "ratelforge: unknown authorization capability: " + ", ".join(unknown),
+                    file=sys.stderr,
+                )
+                return _EXIT_USAGE
+        if getattr(args, "skip", None):
+            unknown = sorted(set(args.skip) - set(catalog))
+            if unknown:
+                print(
+                    "ratelforge: unknown skipped capability: " + ", ".join(unknown),
+                    file=sys.stderr,
+                )
+                return _EXIT_USAGE
+
+        profiles = load_profiles()
+        selected = resolve_profiles(profiles, args.profile, catalog)
+        inventory = collect(args.os_release)
+
+        if args.command == "verify":
+            results = verify_profiles(inventory, selected, catalog)
+            if args.json:
+                print(json.dumps([result.to_dict() for result in results], indent=2, sort_keys=True))
+            else:
+                _print_verification(results)
+            return _EXIT_OK if all_satisfied(results) else _EXIT_FAILURE
+
+        if args.command == "apply" and args.yes:
+            # A synthetic --os-release is a planning aid, never permission to
+            # modify a host it does not actually describe.
+            if not _is_live_os_release(args.os_release):
+                print(
+                    "ratelforge: apply --yes requires the running system's /etc/os-release;"
+                    " synthetic os-release is read-only planning only",
+                    file=sys.stderr,
+                )
+                return _EXIT_USAGE
+            if not inventory.family or inventory.package_manager is None:
+                print(
+                    "ratelforge: apply --yes requires a supported distribution with a"
+                    " detected package manager",
+                    file=sys.stderr,
+                )
+                return _EXIT_USAGE
+            if not inventory.inventory_ok:
+                print(
+                    "ratelforge: installed packages could not be read"
+                    f" ({inventory.inventory_reason or 'unknown reason'}); refusing to apply",
+                    file=sys.stderr,
+                )
+                return _EXIT_USAGE
         plan = build_plan(
             inventory,
             selected,

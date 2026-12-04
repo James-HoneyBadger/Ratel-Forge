@@ -4,37 +4,87 @@ Current assertion counts for the suites in this repository:
 
 | Suite | Checks | Purpose |
 |-------|--------|---------|
-| `verify_scripts.sh` | 174 | Static structure, syntax, parity, manifests |
-| `verify_advanced.sh` | 58 | Security, state, uninstall, drift, repository trust |
-| `test_final.sh` | 103 | Execution smoke tests in a throwaway `$HOME` |
-| Python unit tests | 37 | Planning core: catalog, profiles, inventory, planner, executor, CLI |
-| Container integration | 5 assertions | Python core: real install + idempotence in a disposable Debian container |
-| Debian lifecycle | 2 profiles | Bash installer: install, idempotence, uninstall, edit preservation |
+| `verify_scripts.sh` | 175 | Static structure, syntax, parity, manifests |
+| `verify_advanced.sh` | 67 | Security, state, uninstall, drift, repository trust, primary fingerprints (65 on hosts without gpg) |
+| `test_final.sh` | 104 | Execution smoke tests in a throwaway `$HOME` |
+| Python unit tests | 55 | Planning core: catalog, profiles, inventory, planner, executor, verify, CLI |
+| Container integration | 6 assertions | Python core: real install, `verify`, idempotence in a disposable Debian container |
+| Debian lifecycle | 4 profiles | Bash installer: install, idempotence, uninstall, edit preservation (minimal, developer, apps, full) |
+| Ubuntu lifecycle | 2 profiles | Same lifecycle on `ubuntu:24.04` (minimal and developer) |
 | Debian recovery | 3 assertions | Interrupt after a completed phase, resume, verify |
 | Fedora lifecycle | 2 profiles | Same lifecycle on `fedora:41` (minimal and developer) |
+| openSUSE lifecycle | 1 profile | `minimal` on `opensuse/tumbleweed` |
+| Void lifecycle | 1 profile | `minimal` on `ghcr.io/void-linux/void-glibc` |
 
 Run everything with `make check` (or `make test` for the suites only).
+
+
+## Release-readiness pass — 2026-12-04
+
+Commands re-run on the current source, with exit status captured:
+
+| Check | Result |
+|---|---|
+| `make lint` | exit 0: syntax, ShellCheck, desktop guard, Python syntax |
+| `python3 -m unittest discover -s tests/python -t .` | 55 passed (also on 3.9 and 3.15) |
+| `bash verify_scripts.sh` | 175 passed |
+| `bash verify_advanced.sh` | 67 passed in Debian 12 with gnupg (65 on macOS) |
+| `bash test_final.sh` | 104 passed |
+| `make integration` | exit 0 (`python:3.12-slim-bookworm`) |
+| `make lifecycle` (Debian 12, minimal) | exit 0 |
+| `RF_PROFILE=developer make lifecycle` (Debian 12) | exit 0 |
+| `RF_PROFILE=apps make lifecycle` (Debian 12) | exit 0 |
+| `RF_PROFILE=full make lifecycle` (Debian 12) | exit 0 |
+| openSUSE Tumbleweed minimal lifecycle | exit 0 |
+| Void glibc minimal lifecycle | exit 0 |
+| `RF_LIFECYCLE_IMAGE=ubuntu:24.04 make lifecycle` (minimal) | exit 0 |
+| `RF_LIFECYCLE_IMAGE=ubuntu:24.04 RF_PROFILE=developer make lifecycle` | exit 0 |
+| `RF_LIFECYCLE_IMAGE=fedora:41 make lifecycle` (minimal) | exit 0 |
+| `RF_LIFECYCLE_IMAGE=fedora:41 RF_PROFILE=developer make lifecycle` | exit 0 |
+| `make resume` (Debian 12) | exit 0 |
+| `install.sh --dry-run` with isolated `HOME` | exit 0; zero files created under `HOME` |
+
+Defects found and fixed in this pass:
+
+- Dry-run wrote a lock file and could write a checkpoint under `HOME`.
+- Fingerprint verification accepted any key fingerprint line, including
+  subkeys, instead of the primary key only.
+- Uninstall trusted any path in the user-writable repository registry and could
+  follow `..` or delete a directory; it now canonicalises and re-validates.
+- Uninstall removed the whole `~/.config/ratel` tree and `~/.nano`; it now
+  removes only managed files and empty directories.
+- The private `umask 077` leaked through `sudo`, causing dnf5 to write system
+  state as `0600` and making Fedora report every package as unavailable.
+- The planner marked an overlapping capability `satisfied` when an earlier
+  action merely planned the same package, and inserted a metadata sync for an
+  unauthorized capability.
+- Failed/debian-residual inventory and unsupported Gentoo/Slackware inventory
+  were indistinguishable from an empty machine.
+- `apply --yes` accepted synthetic os-release input.
 
 ## Where these results were produced
 
 - The three shell suites pass on **macOS (Apple Silicon, Bash 5.3)** in this
   pass. They are written to also pass on Linux; CI runs them on Ubuntu.
-- The Python unit tests pass on Python 3.13 locally; CI runs them on Python 3.9
-  and 3.13.
+- The Python unit tests pass on Python 3.9, 3.13, and 3.15 locally; CI runs
+  them on Python 3.9 and 3.13.
 - `make integration` performs a **real** package installation in a disposable
   container and asserts idempotence. It has been run locally on Debian 12 and
   runs in CI on `ubuntu-latest`.
 - `make lifecycle` runs the Bash installer end to end (install, verify,
-  idempotence, uninstall) in a `debian:12` container as a non-root user. It has
-  passed locally for both `minimal` and `developer` and runs in CI.
+  idempotence, uninstall) in a container as a non-root user. It passed locally
+  for `minimal` and `developer` on `debian:12` and `ubuntu:24.04`, for
+  `minimal` and `developer` on `fedora:41`, for `minimal` on openSUSE
+  Tumbleweed and Void glibc, and for `apps` and `full` on `debian:12`.
 - All seven provisioners complete a **dry run** on macOS against synthetic
   inventories (`minimal` and `full`). A dry run proves control flow and output,
   not real package installation.
 - **Real Linux provisioning is not verified by these results.** Distribution
   certification requires disposable Linux environments and is tracked in
   [docs/engineering/IMPLEMENTATION_STATUS.md](docs/engineering/IMPLEMENTATION_STATUS.md).
-- `shellcheck` runs in CI; it may be absent on a developer machine, in which
-  case `make lint` reports that it skipped the check.
+- `shellcheck` runs in CI. On 2026-12-04 it also ran locally (0.11.0) with no
+  findings; `/etc/os-release` source notices are isolated with targeted
+  directives rather than a blanket suppression.
 
 Do not read a green suite as proof that a distribution is supported. It is
 evidence that the scripts behave as specified under test.
