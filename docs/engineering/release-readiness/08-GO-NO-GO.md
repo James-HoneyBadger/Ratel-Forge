@@ -1,21 +1,22 @@
 # Release readiness — GO/NO-GO
 
 Date: 2026-12-04
-Scope: release-candidate commit `3bfc4ab` on `main` (contains merge commit
-`1cd3493` with the `origin/main` branding commits), Bash release `3.0.3`,
-experimental Python package `0.1.0`.
+Scope: released commit `1cb64c3` on `main` (contains merge commit `1cd3493`
+with the `origin/main` branding commits), Bash release `3.0.3`, experimental
+Python package `0.1.0`.
 
 ## Decision
 
-**GO for tagging on `3bfc4ab` once the maintainer approves. NO-GO for
-publication until that approval and the tag are in place.**
+**RELEASED.** The maintainer approved; `v3.0.3` was tagged on `1cb64c3` and
+published on 2026-12-04:
+<https://github.com/James-HoneyBadger/RatelForge/releases/tag/v3.0.3>.
 
 All technical release gates are green on the pushed commit:
 
-1. `origin/main` is merged, and `main` is pushed through `3bfc4ab` (0 behind,
+1. `origin/main` is merged, and `main` is pushed through `1cb64c3` (0 behind,
    0 ahead of `origin/main`).
-2. The full CI matrix passed remotely on `3bfc4ab`: 22/22 jobs, run
-   [47385099389](https://github.com/James-HoneyBadger/RatelForge/actions/runs/47385099389),
+2. The full CI matrix passed remotely on `1cb64c3`: 22/22 jobs, run
+   [47430348794](https://github.com/James-HoneyBadger/RatelForge/actions/runs/47430348794),
    including Python 3.9 and 3.13, the gpg fingerprint test, and the lifecycle
    matrix for Debian, Ubuntu, Fedora, openSUSE, Void, and Arch.
 3. Bash version is `3.0.3`, and `CHANGELOG.md` records the release dated
@@ -27,8 +28,8 @@ All technical release gates are green on the pushed commit:
 The first push (`eb1c915`) failed three jobs for environment-specific reasons;
 `3bfc4ab` fixes them (see the evidence document).
 
-The only remaining gate is human: maintainer review and approval of the tag and
-GitHub release. No tag or publication has been made by this pass.
+Every gate is closed for this release. Future releases need the same
+evidence, including an observed green CI run on the exact commit to be tagged.
 
 ## Gate results
 
@@ -59,9 +60,8 @@ Full commands, durations, image digests, and artifact checksums are in
 
 ## Release blockers
 
-1. **Approval.** No tag, GitHub release, package publication, or external
-   announcement has been made. Maintainer approval of `3bfc4ab` is required
-   before tagging `v3.0.3`.
+None for `v3.0.3`. Publication of any later release still requires maintainer
+approval after a green CI run on its own commit.
 
 ## Documented limitations (not release blockers for a partial tier)
 
@@ -132,4 +132,5 @@ Untracked local items preserved and not modified: `.vscode/`,
 3. ~~A final `make check` and the container matrix are run on the exact commit
    to be tagged.~~ Done: `make check` on `3bfc4ab`; CI ran the container matrix
    on the same commit.
-4. Maintainer approves the tag/release and performs it.
+4. ~~Maintainer approves the tag/release and performs it.~~ Done: `v3.0.3`
+   released on `1cb64c3`.
