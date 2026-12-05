@@ -115,12 +115,14 @@ class PlanAction:
     requires_root: bool = False
     requires_authorization: bool = False
     reason: str = ""
+    depends_on: tuple[str, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "capability": self.capability,
             "title": self.title,
             "kind": self.kind,
+            "depends_on": list(self.depends_on),
             "packages": list(self.packages),
             "commands": [list(command) for command in self.commands],
             "requires_root": self.requires_root,

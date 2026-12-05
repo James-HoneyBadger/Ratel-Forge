@@ -68,8 +68,32 @@ class PlannerTests(unittest.TestCase):
         plan = build_plan(inventory(), profiles, catalog, adapter=adapter)
 
         python = next(action for action in plan.actions if action.capability == "python.dev")
+        self.assertEqual(python.kind, ACTION_UNAVAILABLE)
         self.assertNotIn("python3-pip", python.packages)
         self.assertTrue(any("not available" in advisory for advisory in plan.advisories))
+
+    def test_installed_package_removed_from_repo_remains_satisfied(self):
+        profiles, catalog = profile("core")
+        plan = build_plan(inventory(installed=("git", "curl", "wget", "tmux", "jq")),
+                          profiles, catalog, adapter=debian_adapter({"ripgrep"}))
+        shell = next(a for a in plan.actions if a.capability == "core.shell")
+        self.assertEqual(shell.kind, ACTION_SATISFIED)
+
+    def test_unsupported_source_cannot_be_silently_dropped(self):
+        catalog = {"a": Capability("a", "A", {"debian": (
+            PackageRef("git"), PackageRef("other", source="aur"))})}
+        plan = build_plan(inventory(), [Profile("p", "P", "", ("a",))],
+                          catalog, adapter=debian_adapter())
+        self.assertEqual(plan.actions[0].kind, ACTION_UNAVAILABLE)
+        self.assertFalse(any(a.kind == ACTION_SYNC for a in plan.actions))
+
+    def test_native_availability_probe_does_not_filter_snap(self):
+        catalog = {"a": Capability("a", "A", {"debian": (
+            PackageRef("git"), PackageRef("other", source="snap"))})}
+        plan = build_plan(inventory(), [Profile("p", "P", "", ("a",))],
+                          catalog, adapter=debian_adapter({"git"}))
+        action = next(a for a in plan.actions if a.kind == ACTION_INSTALL)
+        self.assertIn(("snap", "install", "other"), action.commands)
 
     def test_unknown_availability_is_reported(self) -> None:
         profiles, catalog = profile("core")

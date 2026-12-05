@@ -104,19 +104,44 @@ def build_plan(
                 )
                 continue
 
-            refs = _filter_available(capability, refs, adapter, advisories)
-            if not refs:
+            # Installed packages remain satisfied even if they have vanished
+            # from the current repository. Never report a partial capability
+            # as complete merely because unavailable requirements were dropped.
+            missing_refs = [ref for ref in refs if not inventory.is_installed(ref.name)]
+            unsupported = [ref for ref in missing_refs if not adapter.install_commands((ref,))]
+            if unsupported:
+                actions.append(PlanAction(
+                    capability=capability.id, title=capability.title,
+                    kind=ACTION_UNAVAILABLE,
+                    reason="unsupported package sources: " + ", ".join(sorted({ref.source for ref in unsupported})),
+                ))
+                continue
+            available_refs = _filter_available(capability, missing_refs, adapter, advisories) if missing_refs else []
+            if len(available_refs) != len(missing_refs):
                 actions.append(
                     PlanAction(
                         capability=capability.id,
                         title=capability.title,
                         kind=ACTION_UNAVAILABLE,
-                        reason="no requested package is available from configured repositories",
+                        reason="one or more required packages are unavailable from configured repositories",
                     )
                 )
                 continue
 
-            missing = [ref for ref in refs if not inventory.is_installed(ref.name)]
+            missing = missing_refs
+            if missing and capability.requires_authorization and capability.id not in options.allow_authorization:
+                advisories.append(
+                    f"{capability.id}: requires separate authorization "
+                    f"(--allow-authorization {capability.id})"
+                )
+                actions.append(PlanAction(
+                    capability=capability.id, title=capability.title,
+                    kind=ACTION_INSTALL, packages=tuple(ref.name for ref in missing),
+                    commands=adapter.install_commands(missing), requires_root=True,
+                    requires_authorization=True, reason=capability.consequence,
+                ))
+                # Unauthorized actions cannot own work needed by later actions.
+                continue
             fresh: list[PackageRef] = []
             covered_by: set[str] = set()
             for ref in missing:
@@ -151,15 +176,11 @@ def build_plan(
                         kind=ACTION_PLANNED,
                         packages=tuple(ref.name for ref in missing),
                         reason="covered by an earlier action: " + ", ".join(sorted(covered_by)),
+                        depends_on=tuple(sorted(covered_by)),
+                        requires_authorization=capability.requires_authorization,
                     )
                 )
                 continue
-
-            if capability.requires_authorization and capability.id not in options.allow_authorization:
-                advisories.append(
-                    f"{capability.id}: requires separate authorization "
-                    f"(--allow-authorization {capability.id})"
-                )
 
             actions.append(
                 PlanAction(
@@ -171,6 +192,7 @@ def build_plan(
                     requires_root=True,
                     requires_authorization=capability.requires_authorization,
                     reason=capability.consequence,
+                    depends_on=tuple(sorted(covered_by)),
                 )
             )
 
@@ -224,15 +246,21 @@ def _filter_available(
     """
 
     refs = list(refs)
-    available = adapter.available_packages([ref.name for ref in refs])
+    native = [ref for ref in refs if ref.source == adapter.native_source]
+    foreign = [ref for ref in refs if ref.source != adapter.native_source]
+    if foreign:
+        advisories.append(f"{capability.id}: non-native package availability could not be verified")
+    if not native:
+        return refs
+    available = adapter.available_packages([ref.name for ref in native])
     if available is None:
         advisories.append(
             f"{capability.id}: package availability could not be verified on this host"
         )
         return refs
 
-    kept = [ref for ref in refs if ref.name in available]
-    missing = [ref.name for ref in refs if ref.name not in available]
+    kept = [ref for ref in refs if ref.source != adapter.native_source or ref.name in available]
+    missing = [ref.name for ref in native if ref.name not in available]
     if missing:
         advisories.append(
             f"{capability.id}: not available from configured repositories: {', '.join(missing)}"

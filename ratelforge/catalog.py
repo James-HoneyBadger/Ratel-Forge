@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -23,14 +24,19 @@ def _package_refs(capability_id: str, family: str, raw: Any) -> tuple[PackageRef
         elif isinstance(entry, Mapping):
             name = entry.get("name")
             source = entry.get("source", "repo")
-            options = tuple(entry.get("options", ()))
-            if not isinstance(options, tuple) or not all(isinstance(o, str) for o in options):
-                raise DataError(f"{capability_id}.{family}: options must be strings")
+            raw_options = entry.get("options", [])
+            if not isinstance(raw_options, list) or not all(isinstance(o, str) for o in raw_options):
+                raise DataError(f"{capability_id}.{family}: options must be a list of strings")
+            options = tuple(raw_options)
         else:
             raise DataError(f"{capability_id}.{family}: invalid package entry {entry!r}")
 
-        if not isinstance(name, str) or not name.strip():
-            raise DataError(f"{capability_id}.{family}: package name must be a non-empty string")
+        # Only package identifiers, never local file paths or command options.
+        pattern = r"[A-Za-z0-9][A-Za-z0-9+._-]*"
+        if family == "gentoo" and source == "repo":
+            pattern += r"(?:/[A-Za-z0-9][A-Za-z0-9+._-]*)?"
+        if not isinstance(name, str) or not re.fullmatch(pattern, name):
+            raise DataError(f"{capability_id}.{family}: invalid package name {name!r}")
         if source not in _KNOWN_SOURCES:
             raise DataError(f"{capability_id}.{family}: unknown package source {source!r}")
         refs.append(PackageRef(name=name.strip(), source=source, options=options))
