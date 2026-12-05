@@ -42,4 +42,16 @@ hb_phase_done good || fail "successful phase not recorded"
 export HONEY_BADGER_RESUME=1 HONEY_BADGER_ALLOW_THIRD_PARTY_REPOS=1
 hb_phases_init minimal
 if hb_phase_done good; then fail "changed authorization reused checkpoint"; fi
+# A fully equipped minimal installation needs neither metadata nor install-new.
+export HONEY_BADGER_SYSTEM_UPGRADE=0 HONEY_BADGER_ALLOW_THIRD_PARTY_REPOS=0
+export HONEY_BADGER_INSTALL_TYPE=minimal
+slackware_installed() { [[ "$1" != ripgrep ]]; }
+slackware_cached_package() { return 1; }
+if slackware_needs_metadata; then fail "unnecessary metadata refresh"; fi
+calls=0
+install_packages_by_type
+[[ "$calls" == 0 ]] || fail "unexpected package installation"
+if grep -Eq 'slackware_pkg install-new|hb_sudo slackpkg install-new' distros/slackware/install-slackware.sh; then
+    fail "unbounded install-new operation"
+fi
 echo "PASS: Slackware mirror, package identity, authorization, upgrade status and resume safety"

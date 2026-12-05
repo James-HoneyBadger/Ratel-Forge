@@ -36,7 +36,7 @@ slackware_mirror_configured() {
 
 slackware_pkg() {
     if is_noninteractive; then
-        hb_sudo slackpkg -batch=on -default_answer=y "$@"
+        hb_sudo slackpkg -batch=on -default_answer=y -dialog=off "$@"
     else
         hb_sudo slackpkg "$@"
     fi
@@ -59,9 +59,46 @@ slackware_package_installed() {
     return 1
 }
 
+slackware_installed() {
+    slackware_package_installed "$1" /var/lib/pkgtools/packages /var/log/packages
+}
+
+# The cached package list is used only to decide whether to attempt optional
+# tools. It is not evidence that a package can actually be installed.
+slackware_cached_package() {
+    [[ -r /var/lib/slackpkg/pkglist ]] &&
+        awk -v name="$1" '$2 == name { found=1 } END { exit !found }' /var/lib/slackpkg/pkglist
+}
+
+slackware_needs_metadata() {
+    [[ "${HONEY_BADGER_SYSTEM_UPGRADE:-0}" == 1 ||
+       "${HONEY_BADGER_ALLOW_THIRD_PARTY_REPOS:-0}" == 1 ]] && return 0
+    local package
+    local -a requested=("${BASE_PACKAGES[@]}")
+    case "${HONEY_BADGER_INSTALL_TYPE:-full}" in
+        full|developer)
+            if hb_component_allowed developer; then requested+=("${DEVELOPER_PACKAGES[@]}"); fi ;;
+    esac
+    case "${HONEY_BADGER_INSTALL_TYPE:-full}" in
+        full|apps)
+            if hb_component_allowed applications; then requested+=("${APPLICATIONS_PACKAGES[@]}"); fi ;;
+    esac
+    for package in "${requested[@]}"; do
+        if ! slackware_installed "$package"; then return 0; fi
+    done
+    for package in "${CLI_TOOLS_PACKAGES[@]}"; do
+        if ! slackware_installed "$package" && slackware_cached_package "$package"; then return 0; fi
+    done
+    return 1
+}
+
 # ── slackpkg setup ──────────────────────────────────────────────────────────
 setup_slackpkg() {
-    hb_next_step "Configuring slackpkg mirrors..."
+    hb_next_step "Checking slackpkg metadata requirements..."
+    if ! slackware_needs_metadata; then
+        log_info "Required packages already installed; no package metadata refresh needed."
+        return 0
+    fi
     if hb_dry_run; then
         log_info "[DRY-RUN] Would configure slackpkg mirrors and refresh metadata"
         return 0
@@ -101,36 +138,11 @@ update_system() {
     hb_outcome "Would update system packages" "System updated"
 }
 
-# ── Disk set installation ───────────────────────────────────────────────────
-install_disk_sets() {
-    local -n sets_ref=$1
-    local set_type="$2"
-    if ! hb_component_allowed "$set_type"; then
-        log_info "Skipping $set_type (component disabled by --components)"
-        return 0
-    fi
-    hb_next_step "Installing $set_type disk sets..."
-    local failed=0 disk_set
-    for disk_set in "${sets_ref[@]}"; do
-        log_info "Installing disk set: $disk_set"
-        local status=0
-        slackware_pkg install-new "$disk_set" || status=$?
-        if [[ $status != 0 && $status != 20 ]]; then
-            failed=$((failed + 1))
-        fi
-    done
-    if [[ $failed -gt 0 ]]; then
-        log_warning "$failed $set_type disk set(s) could not be installed"
-        hb_json_add_error "$failed $set_type disk set(s) failed"
-        return 1
-    fi
-    hb_outcome "Would check newly added packages in $set_type disk sets" "New-package check completed for $set_type disk sets"
-}
-
 # ── Package installation ───────────────────────────────────────────────────
 install_slack_packages() {
     local -n packages_ref=$1
     local package_type="$2"
+    local optional="${3:-0}"
     if ! hb_component_allowed "$package_type"; then
         log_info "Skipping $package_type (component disabled by --components)"
         return 0
@@ -144,18 +156,23 @@ install_slack_packages() {
     local failed=0 package
     for package in "${packages_ref[@]}"; do
         # Check if already installed
-        if slackware_package_installed "$package" /var/lib/pkgtools/packages /var/log/packages; then
+        if slackware_installed "$package"; then
             log_info "$package already installed"
             continue
         fi
+        if [[ "$optional" == 1 && "${HONEY_BADGER_ALLOW_THIRD_PARTY_REPOS:-0}" != 1 ]] &&
+           ! slackware_cached_package "$package"; then
+            log_warning "Optional tool $package is not in cached native repositories; skipped."
+            continue
+        fi
         if slackware_pkg install "$package" &&
-           { hb_dry_run || slackware_package_installed "$package" /var/lib/pkgtools/packages /var/log/packages; }; then
+           { hb_dry_run || slackware_installed "$package"; }; then
             hb_json_add_package "$package"
             installed=$((installed + 1))
         elif [[ "${HONEY_BADGER_ALLOW_THIRD_PARTY_REPOS:-0}" == 1 ]] &&
              hb_slackware_tool sbopkg >/dev/null 2>&1 &&
              hb_sudo sbopkg -i "$package" -B &&
-             slackware_package_installed "$package" /var/lib/pkgtools/packages /var/log/packages; then
+             slackware_installed "$package"; then
             hb_json_add_package "$package"
             installed=$((installed + 1))
         else
@@ -231,17 +248,14 @@ setup_sbopkg() {
 install_packages_by_type() {
     local install_type="${HONEY_BADGER_INSTALL_TYPE:-full}"
     log_info "Installation type: $install_type"
-    install_disk_sets BASE_SETS "base system" || return 1
     install_slack_packages BASE_PACKAGES "base utilities" || return 1
-    install_slack_packages CLI_TOOLS_PACKAGES "base tools" || return 1
+    install_slack_packages CLI_TOOLS_PACKAGES "base tools" 1 || return 1
     case "$install_type" in
         "full")
-            install_disk_sets DEVELOPER_SETS "development" || return 1
             install_slack_packages DEVELOPER_PACKAGES "developer" || return 1
             install_slack_packages APPLICATIONS_PACKAGES "applications" || return 1
             ;;
         "developer")
-            install_disk_sets DEVELOPER_SETS "development" || return 1
             install_slack_packages DEVELOPER_PACKAGES "developer" || return 1
             ;;
         "apps")
@@ -302,10 +316,10 @@ main() {
         hb_set_total_steps 0
     else
         case "$install_type" in
-            full)      hb_set_total_steps 16 ;;
-            developer) hb_set_total_steps 15 ;;
-            apps)      hb_set_total_steps 10 ;;
-            minimal)   hb_set_total_steps 9 ;;
+            full)      hb_set_total_steps 14 ;;
+            developer) hb_set_total_steps 13 ;;
+            apps)      hb_set_total_steps 9 ;;
+            minimal)   hb_set_total_steps 8 ;;
         esac
     fi
     hb_phases_init "$install_type"

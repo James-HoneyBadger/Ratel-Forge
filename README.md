@@ -87,7 +87,8 @@ Development installs add Python, Node.js, Go, Rust, OpenJDK, Ruby, PHP, the C
 and C++ toolchains, CMake, Ninja, Meson, Docker with Compose, and database
 clients. Application installs add browsers, office and media tools, and the
 IDEs and API clients each family packages. An unavailable package is reported. The Slackware provisioner treats an
-unconfirmed requested package as an incomplete installation.
+unconfirmed requested package as an incomplete installation. Optional Slackware CLI enhancements absent from
+the native catalog are reported and skipped unless third-party access is authorized.
 
 All installs write shell fragments under `~/.config/ratel/shell/`, one
 `~/.bashrc` line to source them, an `~/.inputrc` history search, an EditorConfig
