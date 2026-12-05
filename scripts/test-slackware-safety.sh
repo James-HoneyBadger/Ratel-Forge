@@ -20,6 +20,21 @@ touch "$tmp/pkgdb/git-extra-1.0-x86_64-1"
 if slackware_package_installed git "$tmp/pkgdb"; then fail "false prefix match"; fi
 touch "$tmp/pkgdb/git-2.50-x86_64-1"
 slackware_package_installed git "$tmp/pkgdb" || fail "exact package missing"
+# slackpkg 15.0/current match the whole row with grep -w before
+# reading field two. Exact selection must reject matches in other fields.
+cat > "$tmp/catalog" <<'EOF'
+slackware curl 8.0 x86_64 1 curl-8.0-x86_64-1 slackware/n txz
+extra curl-helpers 1 noarch 1 curl-helpers-1-noarch-1 extra/curl txz
+extra something 1 noarch 1 something-1-noarch-1 extra/curl txz
+extra libsigc++2.0 1 noarch 1 libsigc++2.0-1-noarch-1 extra/l txz
+extra libsigc++2x0 1 noarch 1 libsigc++2x0-1-noarch-1 extra/l txz
+EOF
+for package in curl libsigc++2.0; do
+    pattern=$(slackware_package_pattern "$package")
+    selected=$(grep -w -- "$pattern" "$tmp/catalog" | cut -f2 -d' ')
+    [[ "$selected" == "$package" ]] || fail "imprecise slackpkg selection: $selected"
+done
+if slackware_package_pattern '-bad'; then fail "invalid package accepted"; fi
 export HONEY_BADGER_DRY_RUN=0 HONEY_BADGER_SYSTEM_UPGRADE=0 HONEY_BADGER_ALLOW_THIRD_PARTY_REPOS=0
 calls=0
 code=0
@@ -42,6 +57,20 @@ hb_phase_done good || fail "successful phase not recorded"
 export HONEY_BADGER_RESUME=1 HONEY_BADGER_ALLOW_THIRD_PARTY_REPOS=1
 hb_phases_init minimal
 if hb_phase_done good; then fail "changed authorization reused checkpoint"; fi
+# A failed SBo install is not a completed Docker phase.
+export HONEY_BADGER_RESUME=0 HONEY_BADGER_SYSTEM_UPGRADE=0
+hb_phases_init developer
+hb_slackware_tool() { return 0; }
+command() { if [[ "$*" == "-v docker" ]]; then return 1; fi; builtin command "$@"; }
+code=7
+if hb_phase docker setup_docker_slackware; then fail "failed Docker install accepted"; fi
+if hb_phase_done docker; then fail "failed Docker setup checkpointed"; fi
+export HONEY_BADGER_ALLOW_THIRD_PARTY_REPOS=0
+calls=0
+hb_phase docker setup_docker_slackware
+[[ "$calls" == 0 ]] || fail "unapproved Docker install attempted"
+unset -f command hb_slackware_tool
+
 # A fully equipped minimal installation needs neither metadata nor install-new.
 export HONEY_BADGER_SYSTEM_UPGRADE=0 HONEY_BADGER_ALLOW_THIRD_PARTY_REPOS=0
 export HONEY_BADGER_INSTALL_TYPE=minimal

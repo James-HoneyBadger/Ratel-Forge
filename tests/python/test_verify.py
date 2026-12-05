@@ -87,6 +87,14 @@ class VerificationTests(unittest.TestCase):
         self.assertEqual(results[0].status, STATUS_UNVERIFIABLE)
         self.assertIn("fedora", results[0].reason)
 
+    def test_foreign_package_is_unverifiable_from_native_inventory(self) -> None:
+        catalog = {"a": Capability("a", "A", {"debian": (PackageRef("git", "snap"),)})}
+        profiles = [Profile("p", "P", "", ("a",))]
+        result, = verify_profiles(inventory(installed=("git",)), profiles, catalog)
+        self.assertEqual(result.status, STATUS_UNVERIFIABLE)
+        self.assertEqual(result.present, ())
+        self.assertIn("snap", result.reason)
+
     def test_shared_package_satisfies_both_capabilities(self) -> None:
         catalog = {
             "a": Capability(

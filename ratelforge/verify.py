@@ -88,13 +88,18 @@ def verify_profiles(
                 )
                 continue
 
-            present = tuple(ref.name for ref in refs if inventory.is_installed(ref.name))
-            missing = tuple(ref.name for ref in refs if not inventory.is_installed(ref.name))
+            native = tuple(ref for ref in refs if ref.source == "repo")
+            foreign_sources = sorted({ref.source for ref in refs if ref.source != "repo"})
+            present = tuple(ref.name for ref in native if inventory.is_installed(ref.name, ref.source))
+            missing = tuple(ref.name for ref in native if not inventory.is_installed(ref.name, ref.source))
             results.append(
                 VerificationResult(
                     capability=capability.id,
                     title=capability.title,
-                    status=STATUS_MISSING if missing else STATUS_SATISFIED,
+                    status=(STATUS_MISSING if missing else
+                            STATUS_UNVERIFIABLE if foreign_sources else STATUS_SATISFIED),
+                    reason=("installed-package inventory does not cover " + ", ".join(foreign_sources)
+                            if foreign_sources else ""),
                     present=present,
                     missing=missing,
                 )

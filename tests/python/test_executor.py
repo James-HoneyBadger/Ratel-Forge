@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import unittest
+from unittest.mock import patch
 
 from ratelforge.catalog import load_catalog
 from ratelforge.executor import CommandResult, Executor
@@ -52,7 +53,8 @@ class ExecutorTests(unittest.TestCase):
         self.assertTrue(report.records)
         self.assertTrue(all(record.kind == ACTION_PLANNED for record in report.records))
 
-    def test_consequential_action_is_blocked_without_authorization(self) -> None:
+    @patch("ratelforge.executor.shutil.which", return_value="/mock/sudo")
+    def test_consequential_action_is_blocked_without_authorization(self, _which) -> None:
         runner = RecordingRunner()
         report = Executor(runner=runner, dry_run=False, euid=1000).execute(make_plan("containers"))
 
@@ -62,7 +64,8 @@ class ExecutorTests(unittest.TestCase):
         self.assertFalse(report.ok)
         self.assertFalse(any("docker" in " ".join(call) for call in runner.calls))
 
-    def test_authorized_action_runs_through_sudo(self) -> None:
+    @patch("ratelforge.executor.shutil.which", return_value="/mock/sudo")
+    def test_authorized_action_runs_through_sudo(self, _which) -> None:
         runner = RecordingRunner()
         report = Executor(
             runner=runner,

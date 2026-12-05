@@ -29,6 +29,7 @@ class PlanOptions:
 
     allow_authorization: frozenset[str] = frozenset()
     skip_capabilities: frozenset[str] = frozenset()
+    defer_native_availability: bool = False
 
 
 def _now() -> str:
@@ -61,6 +62,8 @@ def build_plan(
     advisories: list[str] = []
     planned_owner: dict[tuple[str, str], str] = {}
     seen_capabilities: set[str] = set()
+    sync = adapter.sync_commands() if adapter is not None else ()
+    defer_availability = options.defer_native_availability and bool(sync)
 
     if not inventory.inventory_ok:
         advisories.append(
@@ -107,7 +110,7 @@ def build_plan(
             # Installed packages remain satisfied even if they have vanished
             # from the current repository. Never report a partial capability
             # as complete merely because unavailable requirements were dropped.
-            missing_refs = [ref for ref in refs if not inventory.is_installed(ref.name)]
+            missing_refs = [ref for ref in refs if not inventory.is_installed(ref.name, ref.source)]
             unsupported = [ref for ref in missing_refs if not adapter.install_commands((ref,))]
             if unsupported:
                 actions.append(PlanAction(
@@ -116,7 +119,13 @@ def build_plan(
                     reason="unsupported package sources: " + ", ".join(sorted({ref.source for ref in unsupported})),
                 ))
                 continue
-            available_refs = _filter_available(capability, missing_refs, adapter, advisories) if missing_refs else []
+            if defer_availability and any(ref.source == adapter.native_source for ref in missing_refs):
+                # A live apply refreshes first. Let the package manager resolve
+                # requests against those fresh indexes, not this cached view.
+                advisories.append(f"{capability.id}: native availability checked during install after refresh")
+            available_refs = _filter_available(
+                capability, missing_refs, adapter, advisories, probe_native=not defer_availability
+            )
             if len(available_refs) != len(missing_refs):
                 actions.append(
                     PlanAction(
@@ -148,7 +157,8 @@ def build_plan(
                 key = (ref.source, ref.name)
                 owner = planned_owner.get(key)
                 if owner is not None:
-                    covered_by.add(owner)
+                    if owner != capability.id:
+                        covered_by.add(owner)
                     continue
                 planned_owner[key] = capability.id
                 fresh.append(ref)
@@ -205,20 +215,18 @@ def build_plan(
         if action.kind == ACTION_INSTALL
         and (not action.requires_authorization or action.capability in options.allow_authorization)
     ]
-    if adapter is not None and authorized_installs:
-        sync = adapter.sync_commands()
-        if sync:
-            actions.insert(
-                0,
-                PlanAction(
-                    capability=f"{adapter.family}.sync",
-                    title="Refresh package metadata",
-                    kind=ACTION_SYNC,
-                    commands=sync,
-                    requires_root=True,
-                    reason="make repository metadata current before installing",
-                ),
-            )
+    if adapter is not None and authorized_installs and sync:
+        actions.insert(
+            0,
+            PlanAction(
+                capability=f"{adapter.family}.sync",
+                title="Refresh package metadata",
+                kind=ACTION_SYNC,
+                commands=sync,
+                requires_root=True,
+                reason="make repository metadata current before installing",
+            ),
+        )
 
     profile_ids = tuple(profile.id for profile in profiles)
     plan_id = compute_plan_id(profile_ids, inventory.family, actions, advisories)
@@ -238,6 +246,8 @@ def _filter_available(
     refs: Iterable[PackageRef],
     adapter: PackageManagerAdapter,
     advisories: list[str],
+    *,
+    probe_native: bool = True,
 ) -> list[PackageRef]:
     """Keep only packages the adapter can actually obtain.
 
@@ -250,7 +260,7 @@ def _filter_available(
     foreign = [ref for ref in refs if ref.source != adapter.native_source]
     if foreign:
         advisories.append(f"{capability.id}: non-native package availability could not be verified")
-    if not native:
+    if not native or not probe_native:
         return refs
     available = adapter.available_packages([ref.name for ref in native])
     if available is None:

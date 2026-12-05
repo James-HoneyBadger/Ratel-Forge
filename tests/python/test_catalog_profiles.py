@@ -57,6 +57,16 @@ class CatalogTests(unittest.TestCase):
             with self.assertRaises(DataError):
                 load_catalog(path)
 
+    def test_rejects_duplicate_package_in_a_family(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "catalog.json"
+            path.write_text(json.dumps({"schema": 1, "capabilities": [{
+                "id": "tools", "title": "Tools",
+                "packages": {"debian": ["git", {"name": "git", "source": "repo"}]},
+            }]}))
+            with self.assertRaisesRegex(DataError, "duplicate package repo:git"):
+                load_catalog(path)
+
     def test_rejects_empty_package_list(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "catalog.json"

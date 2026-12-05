@@ -84,8 +84,9 @@ class Inventory:
     inventory_ok: bool = True
     inventory_reason: str = ""
 
-    def is_installed(self, name: str) -> bool:
-        return name in self.installed
+    def is_installed(self, name: str, source: str = "repo") -> bool:
+        # Installed-package collectors currently observe only the native manager.
+        return source == "repo" and name in self.installed
 
     def to_dict(self) -> dict[str, Any]:
         return {

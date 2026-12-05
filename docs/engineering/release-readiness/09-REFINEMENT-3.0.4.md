@@ -72,3 +72,16 @@ No mirror configuration or repository trust setting was changed.
 
 CI runs `47472368212` and `47472792698` passed for the previous two commits.
 The latest code revision requires another CI pass before release.
+
+## Review follow-up
+
+- Match only the package-name field in slackpkg's catalog before confirming an
+  install. Pattern matches in paths and longer names no longer select packages.
+- Checkpoint Docker separately from development setup. Failed installation or
+  service startup is not recorded as complete; missing authorization is a skip.
+- Live Python apply refreshes repository metadata before the package manager
+  resolves native packages. Preview still uses the existing cache read-only.
+- Native inventory cannot verify a same-named Snap or other foreign package.
+  Duplicate catalog references are rejected before planning.
+- The Slackware selection and Docker failure tests use fixtures. They do not
+  replace a clean installation on supported Slackware releases.

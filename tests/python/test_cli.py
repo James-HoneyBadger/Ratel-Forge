@@ -8,8 +8,11 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from ratelforge.cli import main
+from ratelforge.executor import CommandResult
+from tests.python.support import debian_adapter, inventory
 
 
 def run_cli(argv):
@@ -75,6 +78,24 @@ class CliTests(unittest.TestCase):
         )
         self.assertEqual(code, 2)
         self.assertIn("synthetic os-release", err)
+
+    def test_live_apply_refreshes_even_if_cached_packages_are_missing(self) -> None:
+        calls = []
+
+        def record(argv):
+            calls.append(tuple(argv))
+            return CommandResult(tuple(argv), 0)
+
+        with patch("ratelforge.cli.collect", return_value=inventory()), \
+             patch("ratelforge.planner.get_adapter", return_value=debian_adapter({"unrelated"})), \
+             patch("ratelforge.executor.os.geteuid", return_value=0), \
+             patch("ratelforge.executor.run_command", side_effect=record):
+            code, out, err = run_cli(["apply", "--profile", "core", "--yes", "--json"])
+
+        self.assertEqual((code, err), (0, ""))
+        self.assertTrue(json.loads(out)["report"]["ok"])
+        self.assertEqual(calls[0], ("apt-get", "update"))
+        self.assertTrue(all(cmd[:2] == ("apt-get", "install") for cmd in calls[1:]))
 
     def test_unknown_authorization_is_a_usage_error(self) -> None:
         code, _, err = run_cli(

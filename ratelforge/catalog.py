@@ -18,6 +18,7 @@ def _package_refs(capability_id: str, family: str, raw: Any) -> tuple[PackageRef
     if not isinstance(raw, list):
         raise DataError(f"{capability_id}.{family}: expected a list of packages")
     refs: list[PackageRef] = []
+    seen: set[tuple[str, str]] = set()
     for entry in raw:
         if isinstance(entry, str):
             name, source, options = entry, "repo", ()
@@ -39,7 +40,11 @@ def _package_refs(capability_id: str, family: str, raw: Any) -> tuple[PackageRef
             raise DataError(f"{capability_id}.{family}: invalid package name {name!r}")
         if source not in _KNOWN_SOURCES:
             raise DataError(f"{capability_id}.{family}: unknown package source {source!r}")
-        refs.append(PackageRef(name=name.strip(), source=source, options=options))
+        key = (source, name)
+        if key in seen:
+            raise DataError(f"{capability_id}.{family}: duplicate package {source}:{name}")
+        seen.add(key)
+        refs.append(PackageRef(name=name, source=source, options=options))
     if not refs:
         raise DataError(f"{capability_id}.{family}: at least one package is required")
     return tuple(refs)

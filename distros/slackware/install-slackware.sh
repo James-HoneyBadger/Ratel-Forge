@@ -42,6 +42,14 @@ slackware_pkg() {
     fi
 }
 
+# slackpkg uses grep -w against the entire cached row, not an exact
+# name match. Anchor the pattern to its second (name) field.
+slackware_package_pattern() {
+    local name="$1"
+    [[ "$name" =~ ^[a-zA-Z0-9][a-zA-Z0-9+._-]*$ ]] || return 1
+    printf '^[^[:space:]][^[:space:]]*[[:space:]][[:space:]]*%s[[:space:]].*$\n' "${name//./[.]}"
+}
+
 # Slackware package records end in version-architecture-build.
 slackware_package_installed() {
     local name="$1" dir entry stem
@@ -153,7 +161,7 @@ install_slack_packages() {
     fi
     hb_next_step "Installing $package_type packages..."
     local installed=0
-    local failed=0 package
+    local failed=0 package pattern
     for package in "${packages_ref[@]}"; do
         # Check if already installed
         if slackware_installed "$package"; then
@@ -165,7 +173,11 @@ install_slack_packages() {
             log_warning "Optional tool $package is not in cached native repositories; skipped."
             continue
         fi
-        if slackware_pkg install "$package" &&
+        if ! pattern=$(slackware_package_pattern "$package"); then
+            log_error "Invalid Slackware package name: $package"
+            return 1
+        fi
+        if slackware_pkg install "$pattern" &&
            { hb_dry_run || slackware_installed "$package"; }; then
             hb_json_add_package "$package"
             installed=$((installed + 1))
@@ -273,33 +285,41 @@ install_packages_by_type() {
 
 # ── Docker setup (Slackware-specific) ──────────────────────────────────────
 setup_docker_slackware() {
-    if ! hb_component_enabled dev; then
-        log_info "Skipping setup_docker_slackware (dev component disabled)"
+    if ! hb_component_enabled dev || hb_skip_component docker; then
+        log_info "Skipping Docker setup"
         return 0
     fi
 
-    if ! hb_skip_component docker; then
-        hb_next_step "Setting up Docker for Slackware..."
-        if ! command -v docker >/dev/null 2>&1; then
-            log_info "Docker not found; attempting sbopkg install..."
-            if [[ "${HONEY_BADGER_ALLOW_THIRD_PARTY_REPOS:-0}" == 1 ]] &&
-               hb_slackware_tool sbopkg >/dev/null 2>&1; then
-                hb_sudo sbopkg -i docker -B 2>/dev/null ||
-                    log_warning "Docker installation via sbopkg failed"
-            else
-                log_warning "Docker not available and sbopkg not installed"
-            fi
+    hb_next_step "Setting up Docker for Slackware..."
+    if ! command -v docker >/dev/null 2>&1; then
+        if [[ "${HONEY_BADGER_ALLOW_THIRD_PARTY_REPOS:-0}" != 1 ]]; then
+            log_info "Skipping Docker: installing from SlackBuilds.org requires authorization."
+            return 0
         fi
-        if command -v docker >/dev/null 2>&1 && [[ -x /etc/rc.d/rc.docker ]]; then
-            hb_sudo chmod +x /etc/rc.d/rc.docker
-            if ! hb_sudo /etc/rc.d/rc.docker start 2>/dev/null; then
-                log_warning "Docker is installed but /etc/rc.d/rc.docker start failed"
-                hb_json_add_error "Docker service start failed"
-            fi
+        if ! hb_dry_run && ! hb_slackware_tool sbopkg >/dev/null 2>&1; then
+            hb_json_add_error "Docker installation requires sbopkg"
+            log_error "Docker installation requires sbopkg."
+            return 1
+        fi
+        if ! hb_sudo sbopkg -i docker -B ||
+           { ! hb_dry_run && ! command -v docker >/dev/null 2>&1; }; then
+            hb_json_add_error "Docker installation via sbopkg failed"
+            log_error "Could not confirm Docker installation."
+            return 1
         fi
     fi
 
-    setup_development_environment
+    if hb_dry_run; then
+        log_info "[DRY-RUN] Would enable and start the Docker service"
+        return 0
+    fi
+    if [[ ! -f /etc/rc.d/rc.docker ]] ||
+       ! hb_sudo chmod +x /etc/rc.d/rc.docker ||
+       ! hb_sudo /etc/rc.d/rc.docker start; then
+        log_error "Could not enable and start the Docker service."
+        hb_json_add_error "Docker service setup failed"
+        return 1
+    fi
 }
 
 # ── Main ────────────────────────────────────────────────────────────────────
@@ -340,7 +360,10 @@ main() {
         ""
 
     if [[ "$install_type" == "full" || "$install_type" == "developer" ]]; then
-        hb_phase dev setup_docker_slackware
+        hb_phase docker setup_docker_slackware
+        if hb_component_enabled dev; then
+            hb_phase dev setup_development_environment
+        fi
     fi
     show_post_install
 }

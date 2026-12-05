@@ -95,6 +95,30 @@ class PlannerTests(unittest.TestCase):
         action = next(a for a in plan.actions if a.kind == ACTION_INSTALL)
         self.assertIn(("snap", "install", "other"), action.commands)
 
+    def test_duplicate_ref_does_not_make_action_depend_on_itself(self):
+        refs = (PackageRef("git"), PackageRef("git"))
+        catalog = {"a": Capability("a", "A", {"debian": refs})}
+        profiles = [Profile("p", "P", "", ("a",))]
+        plan = build_plan(inventory(), profiles, catalog, adapter=debian_adapter())
+        action = next(a for a in plan.actions if a.kind == ACTION_INSTALL)
+        self.assertEqual(action.depends_on, ())
+        self.assertEqual(action.packages, ("git",))
+
+    def test_native_package_does_not_satisfy_same_name_from_snap(self):
+        catalog = {"a": Capability("a", "A", {"debian": (PackageRef("git", "snap"),)})}
+        profiles = [Profile("p", "P", "", ("a",))]
+        plan = build_plan(inventory(installed=("git",)), profiles, catalog, adapter=debian_adapter())
+        self.assertIn(("snap", "install", "git"), plan.actions[-1].commands)
+
+    def test_live_apply_can_refresh_when_the_cache_misses(self):
+        profiles, catalog = profile("core")
+        plan = build_plan(inventory(), profiles, catalog,
+                          adapter=debian_adapter({"unrelated"}),
+                          options=PlanOptions(defer_native_availability=True))
+        self.assertEqual(plan.actions[0].commands, (("apt-get", "update"),))
+        self.assertTrue(all(a.kind == ACTION_INSTALL for a in plan.actions[1:]))
+        self.assertTrue(any("after refresh" in a for a in plan.advisories))
+
     def test_unknown_availability_is_reported(self) -> None:
         profiles, catalog = profile("core")
         plan = build_plan(inventory(), profiles, catalog, adapter=debian_adapter())
