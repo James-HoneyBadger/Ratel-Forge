@@ -199,6 +199,22 @@ _hb_rotate_logs "$_HB_LOG_DIR"
 # so runs that log nothing leave no empty file behind.
 : "${LOG_FILE:=${_HB_LOG_DIR}/honeybadger-$(date +%Y%m%d-%H%M%S).log}"
 
+# Administrative tools may be outside a Slackware user's PATH.
+hb_slackware_tool() {
+    case "$1" in
+        slackpkg|sbopkg|installpkg|upgradepkg|removepkg) ;;
+        *) return 1 ;;
+    esac
+    local dir
+    for dir in /usr/sbin /sbin /usr/bin /bin; do
+        if [[ -x "$dir/$1" ]]; then
+            printf '%s\n' "$dir/$1"
+            return 0
+        fi
+    done
+    return 1
+}
+
 # Wrap sudo: in dry-run mode, print the command instead of executing it
 hb_sudo() {
     if [[ "$HONEY_BADGER_DRY_RUN" == "1" ]]; then
@@ -213,6 +229,19 @@ hb_sudo() {
     # The installer's private umask (077) must not leak into package managers:
     # dnf5 writes system state that unprivileged queries must still read, and a
     # 0600 state file makes every later `dnf info` fail.
+    local tool
+    if [[ "${HONEY_BADGER_DISTRO:-}" == slackware ]]; then
+        case "$1" in
+            slackpkg|sbopkg|installpkg|upgradepkg|removepkg)
+                tool=$(hb_slackware_tool "$1") || {
+                    log_error "$1 not found in a system administrative directory"
+                    return 127
+                }
+                shift
+                set -- "$tool" "$@"
+                ;;
+        esac
+    fi
     ( umask 022; sudo "$@" )
 }
 
@@ -385,7 +414,7 @@ hb_phases_init() {
     local type="$1"
     local distro="${HONEY_BADGER_DISTRO:-unknown}"
     local plan_signature
-    plan_signature="${distro}|${type}|$(hb_effective_components)|${HONEY_BADGER_SKIP_DOCKER:-0}|${HONEY_BADGER_SKIP_PYTHON:-0}|${HONEY_BADGER_SKIP_NODE:-0}|${HONEY_BADGER_SKIP_NANO:-0}|${HONEY_BADGER_SKIP_SHELL:-0}|${HONEY_BADGER_SKIP_GIT:-0}"
+    plan_signature="${distro}|${type}|$(hb_effective_components)|${HONEY_BADGER_SKIP_DOCKER:-0}|${HONEY_BADGER_SKIP_PYTHON:-0}|${HONEY_BADGER_SKIP_NODE:-0}|${HONEY_BADGER_SKIP_NANO:-0}|${HONEY_BADGER_SKIP_SHELL:-0}|${HONEY_BADGER_SKIP_GIT:-0}|${HONEY_BADGER_SYSTEM_UPGRADE:-0}|${HONEY_BADGER_ALLOW_THIRD_PARTY_REPOS:-0}|${HONEY_BADGER_ALLOW_DOCKER_GROUP:-0}|${HONEY_BADGER_ALLOW_UNVERIFIED_KEYS:-0}|${HONEY_BADGER_ALLOW_UNVERIFIED_DOWNLOADS:-0}"
     if command -v sha256sum >/dev/null 2>&1; then
         plan_signature="$(printf '%s' "$plan_signature" | sha256sum | awk '{print $1}')"
     else
@@ -424,7 +453,14 @@ hb_phase() {
         log_info "Resume: skipping completed phase '$id'"
         return 0
     fi
+    local status=0
     "$@"
+    status=$?
+    # Conditional callers can disable Bash errexit. Do not checkpoint failure.
+    if (( status != 0 )); then
+        log_error "Phase '$id' failed (exit $status)"
+        return "$status"
+    fi
     hb_phase_mark_done "$id"
 }
 
@@ -1060,7 +1096,7 @@ hb_pkg_install() {
         hb_sudo xbps-install -y "$@"
     elif command -v emerge >/dev/null 2>&1; then
         hb_sudo emerge --ask=n "$@"
-    elif command -v slackpkg >/dev/null 2>&1; then
+    elif hb_slackware_tool slackpkg >/dev/null 2>&1; then
         hb_sudo slackpkg install "$@"
     else
         log_error "No supported package manager found for: $*"

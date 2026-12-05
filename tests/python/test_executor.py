@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import unittest
+from unittest.mock import patch
 
 from ratelforge.catalog import load_catalog
 from ratelforge.executor import CommandResult, Executor
@@ -52,7 +53,8 @@ class ExecutorTests(unittest.TestCase):
         self.assertTrue(report.records)
         self.assertTrue(all(record.kind == ACTION_PLANNED for record in report.records))
 
-    def test_consequential_action_is_blocked_without_authorization(self) -> None:
+    @patch("ratelforge.executor.shutil.which", return_value="/mock/sudo")
+    def test_consequential_action_is_blocked_without_authorization(self, _which) -> None:
         runner = RecordingRunner()
         report = Executor(runner=runner, dry_run=False, euid=1000).execute(make_plan("containers"))
 
@@ -62,7 +64,8 @@ class ExecutorTests(unittest.TestCase):
         self.assertFalse(report.ok)
         self.assertFalse(any("docker" in " ".join(call) for call in runner.calls))
 
-    def test_authorized_action_runs_through_sudo(self) -> None:
+    @patch("ratelforge.executor.shutil.which", return_value="/mock/sudo")
+    def test_authorized_action_runs_through_sudo(self, _which) -> None:
         runner = RecordingRunner()
         report = Executor(
             runner=runner,
@@ -96,6 +99,43 @@ class ExecutorTests(unittest.TestCase):
         self.assertTrue(
             all(record.kind == ACTION_UNAVAILABLE for record in report.blocked)
         )
+
+    def test_overlap_is_completed_only_after_owner(self):
+        from ratelforge.models import Capability, PackageRef, Profile
+        catalog = {name: Capability(name, name, {"debian": (PackageRef("shared"),)})
+                   for name in ("a", "b")}
+        profiles = [Profile("p", "P", "", ("a", "b"))]
+        plan = build_plan(inventory(), profiles, catalog, adapter=debian_adapter())
+        runner = RecordingRunner()
+        report = Executor(runner=runner, dry_run=False, euid=0).execute(plan)
+        self.assertTrue(report.ok)
+        self.assertEqual(len(runner.calls), 2)  # metadata sync and one install
+        self.assertEqual(report.records[-1].kind, ACTION_SKIPPED)
+        dry = Executor(dry_run=True).execute(plan)
+        self.assertTrue(dry.ok)
+        self.assertEqual(dry.records[-1].kind, ACTION_PLANNED)
+
+    def test_partial_availability_is_not_success(self):
+        catalog = load_catalog()
+        profiles = resolve_profiles(load_profiles(), ["python"], catalog)
+        plan = build_plan(inventory(), profiles, catalog,
+                          adapter=debian_adapter({"python3", "python3-venv"}))
+        report = Executor(dry_run=True).execute(plan)
+        self.assertFalse(report.ok)
+        self.assertTrue(any(r.kind == ACTION_UNAVAILABLE for r in report.records))
+
+    def test_authorization_is_enforced_for_covered_capability(self):
+        from ratelforge.models import Capability, PackageRef, Profile
+        catalog = {
+            "a": Capability("a", "A", {"debian": (PackageRef("shared"),)}),
+            "b": Capability("b", "B", {"debian": (PackageRef("shared"),)}, requires_authorization=True),
+        }
+        profiles = [Profile("p", "P", "", ("a", "b"))]
+        plan = build_plan(inventory(), profiles, catalog, adapter=debian_adapter(),
+                          options=PlanOptions(allow_authorization=frozenset({"b"})))
+        report = Executor(dry_run=True).execute(plan)
+        self.assertFalse(report.ok)
+        self.assertEqual(report.records[-1].kind, ACTION_BLOCKED)
 
     def test_satisfied_actions_are_skipped_without_commands(self) -> None:
         runner = RecordingRunner()

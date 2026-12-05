@@ -80,13 +80,17 @@ class Executor:
             started_at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         )
 
+        completed: set[str] = set()
         for action in plan.actions:
-            report.records.append(self._execute_action(action))
+            record = self._execute_action(action, completed)
+            report.records.append(record)
+            if record.kind in (ACTION_EXECUTED, ACTION_SKIPPED, ACTION_PLANNED):
+                completed.add(action.capability)
             if report.records[-1].kind == ACTION_FAILED:
                 break
         return report
 
-    def _execute_action(self, action: PlanAction) -> OperationRecord:
+    def _execute_action(self, action: PlanAction, completed: set[str]) -> OperationRecord:
         if action.kind == ACTION_SATISFIED:
             return OperationRecord(action.capability, ACTION_SKIPPED, "already satisfied")
 
@@ -95,7 +99,7 @@ class Executor:
                 action.capability, ACTION_UNAVAILABLE, action.reason or "unavailable"
             )
 
-        if action.kind not in (ACTION_INSTALL, ACTION_SYNC):
+        if action.kind not in (ACTION_INSTALL, ACTION_SYNC, ACTION_PLANNED):
             return OperationRecord(
                 action.capability,
                 ACTION_BLOCKED,
@@ -108,6 +112,17 @@ class Executor:
                 ACTION_BLOCKED,
                 "needs separate authorization (see the plan's advisories)",
             )
+
+        if not set(action.depends_on).issubset(completed):
+            return OperationRecord(action.capability, ACTION_BLOCKED,
+                                   "required earlier actions did not complete")
+        if action.kind == ACTION_PLANNED:
+            if not action.depends_on:
+                return OperationRecord(action.capability, ACTION_BLOCKED,
+                                       "no earlier action covers this capability")
+            return OperationRecord(action.capability,
+                                   ACTION_PLANNED if self._dry_run else ACTION_SKIPPED,
+                                   "covered by earlier actions")
 
         if not action.commands:
             return OperationRecord(

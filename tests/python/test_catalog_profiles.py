@@ -24,6 +24,17 @@ class CatalogTests(unittest.TestCase):
                 for ref in refs:
                     self.assertTrue(ref.name)
 
+    def test_rejects_package_manager_options_as_names(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "catalog.json"
+            for name in ("--config", "-y", "name with spaces", "x;echo", "dir/local.deb", "https://example.com/pkg.deb", "../pkg.deb"):
+                with self.subTest(name=name):
+                    path.write_text(json.dumps({"schema": 1, "capabilities": [
+                        {"id": "x", "title": "X", "packages": {"debian": [name]}}
+                    ]}))
+                    with self.assertRaises(DataError):
+                        load_catalog(path)
+
     def test_rejects_unknown_family(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "catalog.json"
@@ -44,6 +55,16 @@ class CatalogTests(unittest.TestCase):
             path = Path(tmp) / "catalog.json"
             path.write_text(json.dumps({"schema": 1, "capabilities": [entry, entry]}))
             with self.assertRaises(DataError):
+                load_catalog(path)
+
+    def test_rejects_duplicate_package_in_a_family(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "catalog.json"
+            path.write_text(json.dumps({"schema": 1, "capabilities": [{
+                "id": "tools", "title": "Tools",
+                "packages": {"debian": ["git", {"name": "git", "source": "repo"}]},
+            }]}))
+            with self.assertRaisesRegex(DataError, "duplicate package repo:git"):
                 load_catalog(path)
 
     def test_rejects_empty_package_list(self) -> None:

@@ -103,9 +103,9 @@ Options
       --non-interactive      Never prompt (requires --type or the env var)
       --check                Run pre-flight checks only, then exit
       --resume               Resume a previous run, skipping completed phases
-      --allow-system-upgrade Allow Debian/Ubuntu to upgrade existing packages
+      --allow-system-upgrade Allow upgrades on Debian/Ubuntu and Slackware
       --allow-docker-group   Explicitly allow adding the user to the docker group
-      --allow-third-party-repos  Add third-party apt repositories (Debian/Ubuntu)
+      --allow-third-party-repos  Allow additional repositories (including SlackBuilds.org)
       --allow-unverified-keys    Install repository keys without a pinned fingerprint
       --no-banner            Omit the banner
       --ascii                Use ASCII instead of Unicode glyphs
@@ -341,6 +341,10 @@ check_sudo() {
         log_success "Sudo privileges confirmed"
         return 0
     fi
+    if is_noninteractive; then
+        log_error "Unattended installation requires passwordless sudo or cached credentials."
+        return 1
+    fi
     log_info "Requesting sudo privileges…"
     if ! sudo true; then
         log_error "This installer requires sudo privileges."
@@ -403,7 +407,7 @@ detect_distribution() {
         elif command -v dnf >/dev/null 2>&1;      then HB_DISTRO_FAMILY="fedora"
         elif command -v zypper >/dev/null 2>&1;   then HB_DISTRO_FAMILY="opensuse"
         elif command -v xbps-install >/dev/null 2>&1; then HB_DISTRO_FAMILY="void"
-        elif command -v slackpkg >/dev/null 2>&1; then HB_DISTRO_FAMILY="slackware"
+        elif hb_slackware_tool slackpkg >/dev/null 2>&1; then HB_DISTRO_FAMILY="slackware"
         elif command -v emerge >/dev/null 2>&1;   then HB_DISTRO_FAMILY="gentoo"
         fi
     fi

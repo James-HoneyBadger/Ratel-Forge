@@ -26,80 +26,131 @@ check_slackware_system() {
     fi
 }
 
+# Never guess the release or architecture by uncommenting a random mirror.
+slackware_mirror_configured() {
+    [[ -r "$1" ]] && awk '
+        /^[[:space:]]*(https?|ftp|file):\/\// { count++ }
+        END { exit count != 1 }
+    ' "$1"
+}
+
+slackware_pkg() {
+    if is_noninteractive; then
+        hb_sudo slackpkg -batch=on -default_answer=y -dialog=off "$@"
+    else
+        hb_sudo slackpkg "$@"
+    fi
+}
+
+# slackpkg uses grep -w against the entire cached row, not an exact
+# name match. Anchor the pattern to its second (name) field.
+slackware_package_pattern() {
+    local name="$1"
+    [[ "$name" =~ ^[a-zA-Z0-9][a-zA-Z0-9+._-]*$ ]] || return 1
+    printf '^[^[:space:]][^[:space:]]*[[:space:]][[:space:]]*%s[[:space:]].*$\n' "${name//./[.]}"
+}
+
+# Slackware package records end in version-architecture-build.
+slackware_package_installed() {
+    local name="$1" dir entry stem
+    shift
+    for dir in "$@"; do
+        for entry in "$dir"/"$name"-*; do
+            [[ -f "$entry" ]] || continue
+            stem="${entry##*/}"
+            stem="${stem%-*}"
+            stem="${stem%-*}"
+            stem="${stem%-*}"
+            [[ "$stem" == "$name" ]] && return 0
+        done
+    done
+    return 1
+}
+
+slackware_installed() {
+    slackware_package_installed "$1" /var/lib/pkgtools/packages /var/log/packages
+}
+
+# The cached package list is used only to decide whether to attempt optional
+# tools. It is not evidence that a package can actually be installed.
+slackware_cached_package() {
+    [[ -r /var/lib/slackpkg/pkglist ]] &&
+        awk -v name="$1" '$2 == name { found=1 } END { exit !found }' /var/lib/slackpkg/pkglist
+}
+
+slackware_needs_metadata() {
+    [[ "${HONEY_BADGER_SYSTEM_UPGRADE:-0}" == 1 ||
+       "${HONEY_BADGER_ALLOW_THIRD_PARTY_REPOS:-0}" == 1 ]] && return 0
+    local package
+    local -a requested=("${BASE_PACKAGES[@]}")
+    case "${HONEY_BADGER_INSTALL_TYPE:-full}" in
+        full|developer)
+            if hb_component_allowed developer; then requested+=("${DEVELOPER_PACKAGES[@]}"); fi ;;
+    esac
+    case "${HONEY_BADGER_INSTALL_TYPE:-full}" in
+        full|apps)
+            if hb_component_allowed applications; then requested+=("${APPLICATIONS_PACKAGES[@]}"); fi ;;
+    esac
+    for package in "${requested[@]}"; do
+        if ! slackware_installed "$package"; then return 0; fi
+    done
+    for package in "${CLI_TOOLS_PACKAGES[@]}"; do
+        if ! slackware_installed "$package" && slackware_cached_package "$package"; then return 0; fi
+    done
+    return 1
+}
+
 # ── slackpkg setup ──────────────────────────────────────────────────────────
 setup_slackpkg() {
-    hb_next_step "Configuring slackpkg mirrors..."
+    hb_next_step "Checking slackpkg metadata requirements..."
+    if ! slackware_needs_metadata; then
+        log_info "Required packages already installed; no package metadata refresh needed."
+        return 0
+    fi
     if hb_dry_run; then
         log_info "[DRY-RUN] Would configure slackpkg mirrors and refresh metadata"
         return 0
     fi
-    # Ensure at least one mirror is uncommented in /etc/slackpkg/mirrors
-    if ! grep -q '^[^#]' /etc/slackpkg/mirrors 2>/dev/null; then
-        log_warning "No active mirrors in /etc/slackpkg/mirrors"
-        if is_noninteractive; then
-            # Auto-enable the first commented mirror for the detected version
-            local slack_ver
-            slack_ver=$(sed -n 's/.*Slackware \([0-9.]*\).*/\1/p' /etc/slackware-version 2>/dev/null || echo "current")
-            log_info "Non-interactive: attempting to auto-enable a mirror for Slackware ${slack_ver}"
-            hb_sudo sed -i "0,/^#.*mirrors.slackware.com.*${slack_ver}/s/^#//" /etc/slackpkg/mirrors 2>/dev/null || \
-            hb_sudo sed -i '0,/^#.*http/s/^#//' /etc/slackpkg/mirrors 2>/dev/null || \
-            log_warning "Could not auto-enable a mirror; slackpkg may fail"
-        else
-            log_info "Please uncomment a mirror in /etc/slackpkg/mirrors before continuing"
-            read -rp "Press Enter after configuring a mirror, or Ctrl-C to abort..."
-        fi
+    if ! hb_slackware_tool slackpkg >/dev/null; then
+        log_error "Install Slackware's slackpkg package before provisioning."
+        return 1
     fi
-    hb_sudo slackpkg update gpg 2>/dev/null || true
-    hb_sudo slackpkg update
+    if ! slackware_mirror_configured /etc/slackpkg/mirrors; then
+        log_error "Select exactly one mirror for your installed Slackware release in /etc/slackpkg/mirrors as root."
+        return 1
+    fi
+    slackware_pkg update gpg || return 1
+    slackware_pkg update || return 1
     hb_outcome "Would configure slackpkg" "slackpkg configured"
 }
 
 # ── System update ───────────────────────────────────────────────────────────
 update_system() {
     hb_next_step "Updating system packages..."
+    if [[ "${HONEY_BADGER_SYSTEM_UPGRADE:-0}" != 1 ]]; then
+        log_info "Leaving installed system packages unchanged (use --allow-system-upgrade)."
+        return 0
+    fi
     local status=0
-    if is_noninteractive; then
-        # batch mode: auto-accept
-        echo "Y" | hb_sudo slackpkg upgrade-all || status=$?
-    else
-        hb_sudo slackpkg upgrade-all || status=$?
+    slackware_pkg upgrade-all || status=$?
+    # Newer slackpkg releases return 20 when no upgrades are available.
+    if [[ $status == 20 ]]; then
+        log_info "No system upgrades available"
+        return 0
     fi
     if [[ $status -ne 0 ]]; then
         log_warning "slackpkg upgrade-all exited $status; the system may be partially updated"
         hb_json_add_error "system package upgrade failed (exit $status)"
+        return "$status"
     fi
     hb_outcome "Would update system packages" "System updated"
-}
-
-# ── Disk set installation ───────────────────────────────────────────────────
-install_disk_sets() {
-    local -n sets_ref=$1
-    local set_type="$2"
-    if ! hb_component_allowed "$set_type"; then
-        log_info "Skipping $set_type (component disabled by --components)"
-        return 0
-    fi
-    hb_next_step "Installing $set_type disk sets..."
-    local failed=0 disk_set
-    for disk_set in "${sets_ref[@]}"; do
-        log_info "Installing disk set: $disk_set"
-        if is_noninteractive; then
-            echo "Y" | hb_sudo slackpkg install-new "$disk_set" 2>/dev/null || failed=$((failed + 1))
-        else
-            hb_sudo slackpkg install-new "$disk_set" || failed=$((failed + 1))
-        fi
-    done
-    if [[ $failed -gt 0 ]]; then
-        log_warning "$failed $set_type disk set(s) could not be installed"
-        hb_json_add_error "$failed $set_type disk set(s) failed"
-    fi
-    hb_outcome "Would install $set_type disk sets" "Installed $set_type disk sets"
 }
 
 # ── Package installation ───────────────────────────────────────────────────
 install_slack_packages() {
     local -n packages_ref=$1
     local package_type="$2"
+    local optional="${3:-0}"
     if ! hb_component_allowed "$package_type"; then
         log_info "Skipping $package_type (component disabled by --components)"
         return 0
@@ -110,46 +161,41 @@ install_slack_packages() {
     fi
     hb_next_step "Installing $package_type packages..."
     local installed=0
-    local failed=0
+    local failed=0 package pattern
     for package in "${packages_ref[@]}"; do
         # Check if already installed
-        if ls /var/log/packages/"${package}"-* >/dev/null 2>&1; then
+        if slackware_installed "$package"; then
             log_info "$package already installed"
             continue
         fi
-        # Try slackpkg first
-        if is_noninteractive; then
-            if echo "Y" | hb_sudo slackpkg install "$package" 2>/dev/null; then
-                hb_json_add_package "$package"
-                installed=$((installed + 1))
-            else
-                # Try sbopkg if available
-                if command -v sbopkg >/dev/null 2>&1; then
-                    if hb_sudo sbopkg -i "$package" -B 2>/dev/null; then
-                        hb_json_add_package "$package"
-                        installed=$((installed + 1))
-                    else
-                        log_warning "Failed to install: $package"
-                        failed=$((failed + 1))
-                    fi
-                else
-                    log_warning "Failed to install: $package (sbopkg not available)"
-                    failed=$((failed + 1))
-                fi
-            fi
+        if [[ "$optional" == 1 && "${HONEY_BADGER_ALLOW_THIRD_PARTY_REPOS:-0}" != 1 ]] &&
+           ! slackware_cached_package "$package"; then
+            log_warning "Optional tool $package is not in cached native repositories; skipped."
+            continue
+        fi
+        if ! pattern=$(slackware_package_pattern "$package"); then
+            log_error "Invalid Slackware package name: $package"
+            return 1
+        fi
+        if slackware_pkg install "$pattern" &&
+           { hb_dry_run || slackware_installed "$package"; }; then
+            hb_json_add_package "$package"
+            installed=$((installed + 1))
+        elif [[ "${HONEY_BADGER_ALLOW_THIRD_PARTY_REPOS:-0}" == 1 ]] &&
+             hb_slackware_tool sbopkg >/dev/null 2>&1 &&
+             hb_sudo sbopkg -i "$package" -B &&
+             slackware_installed "$package"; then
+            hb_json_add_package "$package"
+            installed=$((installed + 1))
         else
-            if hb_sudo slackpkg install "$package" 2>/dev/null; then
-                hb_json_add_package "$package"
-                installed=$((installed + 1))
-            else
-                log_warning "Failed to install: $package"
-                failed=$((failed + 1))
-            fi
+            log_warning "Could not confirm installation of $package"
+            failed=$((failed + 1))
         fi
     done
     if [[ $failed -gt 0 ]]; then
         log_warning "Installed $installed $package_type packages ($failed failed)"
         hb_json_add_error "$failed $package_type packages failed"
+        return 1
     else
         hb_outcome "Would install $installed $package_type packages" "Installed $installed $package_type packages"
     fi
@@ -158,13 +204,17 @@ install_slack_packages() {
 # ── sbopkg setup ────────────────────────────────────────────────────────────
 setup_sbopkg() {
     hb_next_step "Setting up sbopkg (SlackBuilds.org package tool)..."
+    if [[ "${HONEY_BADGER_ALLOW_THIRD_PARTY_REPOS:-0}" != 1 ]]; then
+        log_info "Skipping SlackBuilds.org setup (use --allow-third-party-repos)"
+        return 0
+    fi
     if hb_dry_run; then
         log_info "[DRY-RUN] Would install sbopkg and sync its repository"
         return 0
     fi
-    if command -v sbopkg >/dev/null 2>&1; then
+    if hb_slackware_tool sbopkg >/dev/null 2>&1; then
         log_info "sbopkg already installed"
-        hb_sudo sbopkg -r 2>/dev/null || true
+        hb_sudo sbopkg -r || return 1
         return 0
     fi
     # Pinned release: following "latest" installs whatever the upstream
@@ -183,7 +233,7 @@ setup_sbopkg() {
             log_info "Set HONEY_BADGER_SBOPKG_SHA256=<sha256 of ${sbopkg_url##*/}> to enable it,"
             log_info "or HONEY_BADGER_ALLOW_UNVERIFIED_DOWNLOADS=1 to accept the download as-is."
             hb_json_add_error "sbopkg skipped: no checksum supplied"
-            return 0
+            return 1
         fi
     fi
     if [[ -z "$expected_sha256" ]]; then
@@ -194,13 +244,15 @@ setup_sbopkg() {
     tmp_pkg=$(mktemp /tmp/sbopkg.XXXXXX.tgz)
     hb_register_temp "$tmp_pkg"
     if hb_download "$sbopkg_url" "$tmp_pkg" "$expected_sha256"; then
-        hb_sudo installpkg "$tmp_pkg"
+        hb_sudo installpkg "$tmp_pkg" || return 1
         rm -f "$tmp_pkg"
-        hb_sudo sbopkg -r 2>/dev/null || true
+        hb_sudo sbopkg -r || return 1
         log_success "sbopkg installed and repository synced"
     else
         rm -f "$tmp_pkg"
         log_warning "Could not download sbopkg; some packages may not be available"
+        hb_json_add_error "sbopkg download failed"
+        return 1
     fi
 }
 
@@ -208,21 +260,18 @@ setup_sbopkg() {
 install_packages_by_type() {
     local install_type="${HONEY_BADGER_INSTALL_TYPE:-full}"
     log_info "Installation type: $install_type"
-    install_disk_sets BASE_SETS "base system"
-    install_slack_packages BASE_PACKAGES "base utilities"
-    install_slack_packages CLI_TOOLS_PACKAGES "base tools"
+    install_slack_packages BASE_PACKAGES "base utilities" || return 1
+    install_slack_packages CLI_TOOLS_PACKAGES "base tools" 1 || return 1
     case "$install_type" in
         "full")
-            install_disk_sets DEVELOPER_SETS "development"
-            install_slack_packages DEVELOPER_PACKAGES "developer"
-            install_slack_packages APPLICATIONS_PACKAGES "applications"
+            install_slack_packages DEVELOPER_PACKAGES "developer" || return 1
+            install_slack_packages APPLICATIONS_PACKAGES "applications" || return 1
             ;;
         "developer")
-            install_disk_sets DEVELOPER_SETS "development"
-            install_slack_packages DEVELOPER_PACKAGES "developer"
+            install_slack_packages DEVELOPER_PACKAGES "developer" || return 1
             ;;
         "apps")
-            install_slack_packages APPLICATIONS_PACKAGES "applications"
+            install_slack_packages APPLICATIONS_PACKAGES "applications" || return 1
             ;;
         "minimal")
             log_info "Minimal installation - CLI tools only"
@@ -236,32 +285,41 @@ install_packages_by_type() {
 
 # ── Docker setup (Slackware-specific) ──────────────────────────────────────
 setup_docker_slackware() {
-    if ! hb_component_enabled dev; then
-        log_info "Skipping setup_docker_slackware (dev component disabled)"
+    if ! hb_component_enabled dev || hb_skip_component docker; then
+        log_info "Skipping Docker setup"
         return 0
     fi
 
-    if ! hb_skip_component docker; then
-        hb_next_step "Setting up Docker for Slackware..."
-        if ! command -v docker >/dev/null 2>&1; then
-            log_info "Docker not found; attempting sbopkg install..."
-            if command -v sbopkg >/dev/null 2>&1; then
-                hb_sudo sbopkg -i docker -B 2>/dev/null ||
-                    log_warning "Docker installation via sbopkg failed"
-            else
-                log_warning "Docker not available and sbopkg not installed"
-            fi
+    hb_next_step "Setting up Docker for Slackware..."
+    if ! command -v docker >/dev/null 2>&1; then
+        if [[ "${HONEY_BADGER_ALLOW_THIRD_PARTY_REPOS:-0}" != 1 ]]; then
+            log_info "Skipping Docker: installing from SlackBuilds.org requires authorization."
+            return 0
         fi
-        if command -v docker >/dev/null 2>&1 && [[ -x /etc/rc.d/rc.docker ]]; then
-            hb_sudo chmod +x /etc/rc.d/rc.docker
-            if ! hb_sudo /etc/rc.d/rc.docker start 2>/dev/null; then
-                log_warning "Docker is installed but /etc/rc.d/rc.docker start failed"
-                hb_json_add_error "Docker service start failed"
-            fi
+        if ! hb_dry_run && ! hb_slackware_tool sbopkg >/dev/null 2>&1; then
+            hb_json_add_error "Docker installation requires sbopkg"
+            log_error "Docker installation requires sbopkg."
+            return 1
+        fi
+        if ! hb_sudo sbopkg -i docker -B ||
+           { ! hb_dry_run && ! command -v docker >/dev/null 2>&1; }; then
+            hb_json_add_error "Docker installation via sbopkg failed"
+            log_error "Could not confirm Docker installation."
+            return 1
         fi
     fi
 
-    setup_development_environment
+    if hb_dry_run; then
+        log_info "[DRY-RUN] Would enable and start the Docker service"
+        return 0
+    fi
+    if [[ ! -f /etc/rc.d/rc.docker ]] ||
+       ! hb_sudo chmod +x /etc/rc.d/rc.docker ||
+       ! hb_sudo /etc/rc.d/rc.docker start; then
+        log_error "Could not enable and start the Docker service."
+        hb_json_add_error "Docker service setup failed"
+        return 1
+    fi
 }
 
 # ── Main ────────────────────────────────────────────────────────────────────
@@ -278,10 +336,10 @@ main() {
         hb_set_total_steps 0
     else
         case "$install_type" in
-            full)      hb_set_total_steps 16 ;;
-            developer) hb_set_total_steps 15 ;;
-            apps)      hb_set_total_steps 10 ;;
-            minimal)   hb_set_total_steps 9 ;;
+            full)      hb_set_total_steps 14 ;;
+            developer) hb_set_total_steps 13 ;;
+            apps)      hb_set_total_steps 9 ;;
+            minimal)   hb_set_total_steps 8 ;;
         esac
     fi
     hb_phases_init "$install_type"
@@ -302,7 +360,10 @@ main() {
         ""
 
     if [[ "$install_type" == "full" || "$install_type" == "developer" ]]; then
-        hb_phase dev setup_docker_slackware
+        hb_phase docker setup_docker_slackware
+        if hb_component_enabled dev; then
+            hb_phase dev setup_development_environment
+        fi
     fi
     show_post_install
 }

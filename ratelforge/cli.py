@@ -226,6 +226,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             options=PlanOptions(
                 allow_authorization=frozenset(args.allow_authorization),
                 skip_capabilities=frozenset(args.skip),
+                defer_native_availability=args.command == "apply" and args.yes,
             ),
         )
 

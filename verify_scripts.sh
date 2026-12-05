@@ -390,12 +390,18 @@ test_package_manifests() {
         fi
 
         log_test "$family manifest has modern CLI tooling"
-        local tools
-        tools=$(awk '/^\[CLI_TOOLS_PACKAGES\]$/{f=1;next}/^\[/{f=0}f && $0 !~ /^#/' "$manifest")
-        if [[ -n "$tools" ]] && echo "$tools" | grep -qE '(^|/)jq$'; then
+        local tools base jq_packages
+        tools=$(awk '/^\[CLI_TOOLS_PACKAGES\]$/{f=1;next}/^\[/{f=0}f && $0 !~ /^[[:space:]]*(#|$)/' "$manifest")
+        base=$(awk '/^\[BASE_PACKAGES\]$/{f=1;next}/^\[/{f=0}f && $0 !~ /^[[:space:]]*(#|$)/' "$manifest")
+        jq_packages="$tools"
+        # Slackware needs jq even if none of the optional enhancements exist.
+        if [[ "$family" == slackware ]]; then
+            jq_packages="$base"
+        fi
+        if [[ -n "$tools" ]] && grep -qE '(^|/)jq$' <<< "$jq_packages"; then
             log_pass "$manifest declares CLI tooling including jq"
         else
-            log_fail "$manifest is missing a populated CLI_TOOLS_PACKAGES section"
+            log_fail "$manifest is missing optional CLI tooling or jq in its expected section"
         fi
 
         log_test "$family provisioner installs the CLI tooling"

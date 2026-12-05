@@ -267,8 +267,19 @@ Meson, Make; Docker and Compose; PostgreSQL/MySQL clients, SQLite, Redis;
 Neovim, `gh`, and `git-delta` where not already provided.
 
 Profile-specific extras: Fedora and openSUSE install their development groups;
-Gentoo installs its development tool set; Slackware installs the `d` and `tcl`
-disk sets.
+Gentoo installs its development tool set. Slackware assumes an existing Slackware installation and requests explicit
+package names only. It never runs a system-wide install-new operation.
+
+Slackware requires an administrator-selected mirror and working sudo.
+The installer does not choose a release mirror automatically. System-wide
+upgrades require `--allow-system-upgrade`; SlackBuilds.org setup and
+fallbacks require `--allow-third-party-repos`. Without that permission,
+optional CLI enhancements absent from the cached native catalog are reported
+and skipped. The required base set must be satisfied; the minimal profile
+can configure an already-equipped system without refreshing package metadata.
+A missing requested package stops the provisioning phase rather than
+marking an incomplete installation as complete. Fix the issue and use
+`--resume`. Changing an authorization option invalidates the checkpoint.
 
 ### Applications (full, apps)
 

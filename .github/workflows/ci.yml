@@ -88,6 +88,9 @@ jobs:
       - name: Run test_final.sh
         run: bash test_final.sh
 
+      - name: Slackware safety regressions (mocked)
+        run: bash scripts/test-slackware-safety.sh
+
   python-core:
     name: Python core (py${{ matrix.python }})
     # Pinned: ubuntu-latest no longer offers Python 3.9 builds.

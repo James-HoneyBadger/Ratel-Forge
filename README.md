@@ -71,9 +71,9 @@ lists every flag. The ones used most often:
 | `--check` | Run the pre-flight checks only |
 | `--components base,dev,apps` | Narrow a profile to the listed package groups |
 | `--skip-docker`, `--skip-python`, `--skip-node` | Leave that piece alone |
-| `--allow-system-upgrade` | Let Debian and Ubuntu upgrade existing packages |
+| `--allow-system-upgrade` | Allow system upgrades on Debian/Ubuntu and Slackware |
 | `--allow-docker-group` | Authorise adding your user to the `docker` group |
-| `--allow-third-party-repos` | Add the Node.js, GitHub CLI, and VS Code repositories |
+| `--allow-third-party-repos` | Allow additional repositories (including SlackBuilds.org on Slackware) |
 
 Environment-variable equivalents and the remaining flags are in the
 [technical reference](docs/TECHNICAL_REFERENCE.md).
@@ -86,8 +86,9 @@ git-delta, shellcheck, shfmt, hyperfine, tokei, ncdu, btop, httpie, yq).
 Development installs add Python, Node.js, Go, Rust, OpenJDK, Ruby, PHP, the C
 and C++ toolchains, CMake, Ninja, Meson, Docker with Compose, and database
 clients. Application installs add browsers, office and media tools, and the
-IDEs and API clients each family packages. An unavailable package is reported
-as a warning, never treated as a failure.
+IDEs and API clients each family packages. An unavailable package is reported. The Slackware provisioner treats an
+unconfirmed requested package as an incomplete installation. Optional Slackware CLI enhancements absent from
+the native catalog are reported and skipped unless third-party access is authorized.
 
 All installs write shell fragments under `~/.config/ratel/shell/`, one
 `~/.bashrc` line to source them, an `~/.inputrc` history search, an EditorConfig

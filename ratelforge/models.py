@@ -84,8 +84,9 @@ class Inventory:
     inventory_ok: bool = True
     inventory_reason: str = ""
 
-    def is_installed(self, name: str) -> bool:
-        return name in self.installed
+    def is_installed(self, name: str, source: str = "repo") -> bool:
+        # Installed-package collectors currently observe only the native manager.
+        return source == "repo" and name in self.installed
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -115,12 +116,14 @@ class PlanAction:
     requires_root: bool = False
     requires_authorization: bool = False
     reason: str = ""
+    depends_on: tuple[str, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "capability": self.capability,
             "title": self.title,
             "kind": self.kind,
+            "depends_on": list(self.depends_on),
             "packages": list(self.packages),
             "commands": [list(command) for command in self.commands],
             "requires_root": self.requires_root,
