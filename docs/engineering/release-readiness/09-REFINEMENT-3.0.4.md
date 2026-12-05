@@ -28,3 +28,21 @@ experimental Python planning core; it is not an approved release.
   further qualification. The bundled catalog presently uses native packages.
 - No new version tag or publication until integration evidence and maintainer
   approval are recorded.
+
+## Slackware and resume safety
+
+- Resolve Slackware administrative commands from system directories, even
+  when the normal user's PATH omits sbin. No automatic su fallback.
+- Require a single administrator-selected mirror; do not modify it.
+- Require explicit authorization for Slackware upgrades and SlackBuilds.org
+  setup/fallback. Unattended runs require noninteractive sudo access.
+- Recognize the documented slackpkg no-upgrade status and propagate failures.
+- Check exact package records, not prefix matches, and require installation
+  evidence before reporting package success.
+- Failed phases are not checkpointed; resume signatures include consequential
+  authorization flags.
+- Mocked Slackware safety regressions and local lint passed. Native Slackware
+  installation remains experimental; no VM provisioning was performed.
+- The previous draft PR's Debian container integration, Arch lifecycle,
+  Debian resume, and several other lifecycle checks passed. The new commit
+  requires a fresh matrix run.

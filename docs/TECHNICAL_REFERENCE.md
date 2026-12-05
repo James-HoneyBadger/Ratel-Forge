@@ -488,7 +488,8 @@ remaining source references them.
   `~/.tmux.conf`, which is never overwritten.
 - Debian/Ubuntu expose `fd` as `fdfind` and `bat` as `batcat`.
 - Package-name validity is not checked against live repositories; unavailable
-  packages are warnings, not failures.
+  packages are generally warnings; unconfirmed Slackware package installations
+  fail their provisioning phase.
 - Service management is provider-agnostic but not verified against a running
   system in tests.
 - Slackware packages outside the official disk sets depend on `sbopkg` and

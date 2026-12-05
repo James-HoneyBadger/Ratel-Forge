@@ -267,8 +267,18 @@ Meson, Make; Docker and Compose; PostgreSQL/MySQL clients, SQLite, Redis;
 Neovim, `gh`, and `git-delta` where not already provided.
 
 Profile-specific extras: Fedora and openSUSE install their development groups;
-Gentoo installs its development tool set; Slackware installs the `d` and `tcl`
-disk sets.
+Gentoo installs its development tool set. Slackware assumes an existing
+Slackware installation and checks newly added packages for the `d` and
+`tcl` series; this is not a complete disk-series installation.
+
+Slackware requires an administrator-selected mirror and working sudo.
+The installer does not choose a release mirror automatically. System-wide
+upgrades require `--allow-system-upgrade`; SlackBuilds.org setup and
+fallbacks require `--allow-third-party-repos`. Without that permission,
+packages available only through SlackBuilds.org may remain unavailable.
+A missing requested package stops the provisioning phase rather than
+marking an incomplete installation as complete. Fix the issue and use
+`--resume`. Changing an authorization option invalidates the checkpoint.
 
 ### Applications (full, apps)
 
