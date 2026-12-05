@@ -46,3 +46,29 @@ experimental Python planning core; it is not an approved release.
 - The previous draft PR's Debian container integration, Arch lifecycle,
   Debian resume, and several other lifecycle checks passed. The new commit
   requires a fresh matrix run.
+
+## Native Slackware ARM64 checkpoint (December 4–5, 2026)
+
+Tested commit `dd46bd4` on an existing Slackware AArch64 -current VM
+(`slackpkg` 15.0.10) with a normal user and sudo. Native source inspection
+confirmed that `install-new` is not scoped to a requested disk series;
+removed those calls and corrected `unzip` to the native `infozip` name.
+The required minimal profile was already present; ten optional tools were
+absent from the cached native catalog. The configured mirror failed to
+connect, while four alternate configured candidates returned HTTP 200.
+No mirror configuration or repository trust setting was changed.
+
+- Preflight, minimal dry-run and 63 Python unit tests passed on ARM64.
+- Native minimal installation into an isolated temporary home passed.
+- Utility metadata, nano configuration and shell fragments were verified.
+- Repeat installation did not duplicate the Bash loader.
+- Uninstall removed the managed utilities and shell fragments and preserved
+  a deliberately edited tmux configuration.
+- The system package inventory hash before and after matched. The existing
+  user's configuration was not used for the installation lifecycle.
+- No actual package download, package installation, full upgrade, or
+  SlackBuilds.org build was exercised. Slackware remains experimental for
+  those paths and for non-minimal profiles.
+
+CI runs `47472368212` and `47472792698` passed for the previous two commits.
+The latest code revision requires another CI pass before release.
